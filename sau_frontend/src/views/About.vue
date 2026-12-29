@@ -6,7 +6,7 @@
     </div>
     <a
       class="btn"
-      href="https://github.com/dreammis/social-auto-upload"
+      href="https://github.com/limitimes/social-auto-upload"
       target="_blank"
       rel="noopener noreferrer"
       >项目仓库<el-icon><TopRight /></el-icon

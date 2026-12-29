@@ -9,13 +9,44 @@
 
 [limitimes/social-auto-upload](https://github.com/limitimes/social-auto-upload) 基于 [dreammis/social-auto-upload](https://github.com/dreammis/social-auto-upload) 开发，重构了中文 Web 工作台，增加了 Agent 接口文档和 Python 3.13 支持，保留上游 CLI 和 Skills。
 
-[启动工作台](#启动工作台) · [首次使用](#首次使用) · [接入 AI Agent](#接入-ai-agent) · [CLI 与 Skill 平台表](#功能特性) · [命令示例](#快速开始) · [许可证](./LICENSE)
+[界面预览](#界面预览) · [启动工作台](#启动工作台) · [首次使用](#首次使用) · [接入 AI Agent](#接入-ai-agent) · [CLI 与 Skill 平台表](#功能特性) · [命令示例](#快速开始) · [许可证](./LICENSE)
 
 | 入口 | 适用场景 | 范围 |
 | --- | --- | --- |
 | Web 工作台 | 可视化管理账号、预览素材、编排和核对视频任务 | 抖音、微信视频号、小红书、快手 |
 | 本地 HTTP API | 让本机 Agent 或脚本使用工作台里的账号和素材 | 与工作台共享数据库，提供 OpenAPI 3.1 和 `llms.txt` |
 | `sau` CLI 与 Skills | 自动化脚本、更多平台、文章和图文 | 详见[平台能力表](#功能特性)，账号文件与 Web 分开管理 |
+
+## 界面预览
+
+工作台汇总四个平台的账号状态、最近上传的素材和存储用量。以下截图来自当前 Web 版，账号和素材均为演示数据。
+
+![SAU 工作台：账号概览、最近素材与平台接入状态](./media/show/sau-dashboard.png)
+
+<details>
+<summary>账号管理与素材库：按平台筛选账号、浏览素材缩略图</summary>
+
+![账号管理：按平台筛选账号并查看登录状态](./media/show/sau-accounts.png)
+
+![素材库：按类型筛选、预览和管理图片](./media/show/sau-materials.png)
+
+</details>
+
+<details>
+<summary>发布中心：选择账号、编排视频并核对视频号草稿</summary>
+
+![发布中心：视频、标题、话题、草稿模式和任务核对](./media/show/sau-publish.png)
+
+</details>
+
+<details>
+<summary>API 文档与关于 SAU：查看接口参数、Agent 接入说明和项目入口</summary>
+
+![API 文档：查看发布接口的请求参数与操作提示](./media/show/sau-api.png)
+
+![关于 SAU：操作指南、本机数据说明与项目仓库入口](./media/show/sau-about.png)
+
+</details>
 
 ## 启动工作台
 
