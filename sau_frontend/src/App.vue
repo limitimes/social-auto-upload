@@ -1,198 +1,186 @@
 <template>
-  <div id="app">
-    <el-container>
-      <el-aside :width="isCollapse ? '64px' : '200px'">
-        <div class="sidebar">
-          <div class="logo">
-            <img v-show="isCollapse" src="/vite.svg" alt="Logo" class="logo-img">
-            <h2 v-show="!isCollapse">自媒体自动化运营系统</h2>
+  <div class="shell" :class="{ compact, expanded: mobile }" @keydown.esc="mobile = false">
+    <button v-if="mobile" class="scrim" aria-label="收起导航" @click="mobile = false" />
+    <aside id="sidenav" class="sidenav">
+      <router-link class="brand" to="/" aria-label="SAU 工作台" @click="mobile = false">
+        <img src="/sau.svg" alt="" width="36" height="36" />
+        <strong>SAU</strong><span>自媒体运营</span>
+      </router-link>
+      <nav aria-label="主导航">
+        <template v-for="(item, index) in pages" :key="item.path">
+          <div v-if="index === 0 || index === 4" class="nav-label">
+            {{ index ? '开发与帮助' : '工作空间' }}
           </div>
-          <el-menu
-            :router="true"
-            :default-active="activeMenu"
-            :collapse="isCollapse"
-            class="sidebar-menu"
-            background-color="#001529"
-            text-color="#fff"
-            active-text-color="#409EFF"
-          >
-            <el-menu-item index="/">
-              <el-icon><HomeFilled /></el-icon>
-              <span>首页</span>
-            </el-menu-item>
-            <el-menu-item index="/account-management">
-              <el-icon><User /></el-icon>
-              <span>账号管理</span>
-            </el-menu-item>
-            <el-menu-item index="/material-management">
-              <el-icon><Picture /></el-icon>
-              <span>素材管理</span>
-            </el-menu-item>
-            <el-menu-item index="/publish-center">
-              <el-icon><Upload /></el-icon>
-              <span>发布中心</span>
-            </el-menu-item>
-            <el-menu-item index="/about">
-              <el-icon><DataAnalysis /></el-icon>
-              <span>关于</span>
-            </el-menu-item>
-          </el-menu>
+          <router-link :to="item.path" :title="item.meta.label" @click="mobile = false">
+            <el-icon><component :is="item.meta.icon" /></el-icon><span>{{ item.meta.label }}</span>
+            <small v-if="item.name === 'ApiDocs'">Agent</small>
+          </router-link>
+        </template>
+      </nav>
+      <div class="side-bottom">
+        <div class="local-state" :class="{ offline: failed }" :title="stateText">
+          <el-icon><Monitor /></el-icon>
+          <div>
+            <b>本地工作空间</b><span><i />{{ stateText }}</span>
+          </div>
         </div>
-      </el-aside>
-      <el-container>
-        <el-header>
-          <div class="header-content">
-            <div class="header-left">
-              <el-icon class="toggle-sidebar" @click="toggleSidebar"><Fold /></el-icon>
-            </div>
-            <div class="header-right">
-              <!-- 账号信息已移除 -->
-            </div>
-          </div>
-        </el-header>
-        <el-main>
-          <router-view />
-        </el-main>
-      </el-container>
-    </el-container>
+      </div>
+    </aside>
+    <div class="desk">
+      <header class="topbar">
+        <button class="icon-btn" aria-label="切换导航" aria-controls="sidenav" @click="toggleNav">
+          <el-icon><Expand v-if="compact || narrow" /><Fold v-else /></el-icon>
+        </button>
+        <span class="separator" />
+        <router-link class="crumb" to="/">SAU</router-link><el-icon class="trail"><ArrowRight /></el-icon
+        ><b>{{ route.meta.label }}</b>
+        <div class="right-tools">
+          <button class="search-trigger" aria-label="搜索工作空间" @click="openSearch">
+            <el-icon><Search /></el-icon><span>搜索工作空间</span><kbd>Ctrl K</kbd>
+          </button>
+          <button
+            class="icon-btn"
+            :disabled="studio.loading"
+            title="刷新账号和素材"
+            aria-label="刷新账号和素材"
+            @click="reload"
+          >
+            <el-icon :class="{ 'is-loading': studio.loading }"><Refresh /></el-icon>
+          </button>
+        </div>
+      </header>
+      <main class="workspace">
+        <div v-if="failed" class="outage" role="alert">
+          <span
+            >未能同步{{
+              [studio.accountError && '账号', studio.fileError && '素材'].filter(Boolean).join('和')
+            }}，当前数据可能不是最新的。{{ studio.accountError || studio.fileError }}</span
+          >
+          <button class="btn" :disabled="studio.loading" @click="studio.refresh">重试</button>
+        </div>
+        <router-view v-slot="{ Component }"><component :is="Component" /></router-view>
+      </main>
+    </div>
+    <el-dialog
+      v-model="searching"
+      title="搜索工作空间"
+      width="560px"
+      align-center
+      @opened="searchField?.focus()"
+      @closed="term = ''"
+    >
+      <el-input
+        ref="searchField"
+        v-model="term"
+        clearable
+        size="large"
+        prefix-icon="Search"
+        placeholder="搜索页面、平台、账号或文件名"
+        @keydown.enter.prevent="choose(results[0])"
+      />
+      <div class="search-results">
+        <button v-for="item in results" :key="item.to" @click="choose(item)">
+          <el-icon><component :is="item.icon" /></el-icon><span>{{ item.label }}</span
+          ><small>{{ item.section }}</small>
+        </button>
+        <p v-if="!results.length" class="muted">没有匹配项，试试平台名称或文件名。</p>
+      </div>
+    </el-dialog>
   </div>
 </template>
-
 <script setup>
-import { ref, computed } from 'vue'
-import { useRoute } from 'vue-router'
-import {
-  HomeFilled, User, DataAnalysis,
-  Fold, Picture, Upload
-} from '@element-plus/icons-vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { pages } from '@/router'
+import { useStudio, platforms } from '@/stores/studio'
 
-const route = useRoute()
-
-// 当前激活的菜单项
-const activeMenu = computed(() => {
-  return route.path
+const studio = useStudio(),
+  route = useRoute(),
+  router = useRouter()
+const mobile = ref(false),
+  compact = ref(false),
+  searching = ref(false),
+  term = ref(''),
+  searchField = ref()
+const mq = window.matchMedia('(max-width: 860px)')
+const narrow = ref(mq.matches)
+const failed = computed(() => Boolean(studio.accountError || studio.fileError))
+const stateText = computed(() =>
+  studio.loading ? '正在同步' : failed.value ? '同步异常' : studio.syncedAt ? '服务已连接' : '正在连接'
+)
+const results = computed(() => {
+  const words = term.value.trim().toLowerCase()
+  const list = pages.map((p) => ({
+    to: p.path,
+    label: p.meta.label,
+    icon: p.meta.icon,
+    section: p.name === 'ApiDocs' ? 'Agent · OpenAPI' : '页面'
+  }))
+  if (words) {
+    for (const p of platforms)
+      list.push({
+        to: `/account-management?platform=${p.id}`,
+        label: p.name,
+        section: '平台',
+        icon: 'Connection'
+      })
+    for (const a of studio.accounts)
+      list.push({
+        to: `/account-management?platform=${a.type}&focus=${a.id}`,
+        label: `${a.name} · ${a.platform}`,
+        section: '账号',
+        icon: 'User'
+      })
+    for (const f of studio.files)
+      list.push({
+        to: `/material-management?preview=${f.id}`,
+        label: f.filename,
+        section: '素材',
+        icon: 'Files'
+      })
+  }
+  return list.filter((i) => `${i.label} ${i.section}`.toLowerCase().includes(words)).slice(0, 25)
 })
-
-// 侧边栏折叠状态
-const isCollapse = ref(false)
-
-// 切换侧边栏折叠状态
-const toggleSidebar = () => {
-  isCollapse.value = !isCollapse.value
+function choose(item) {
+  if (item) {
+    searching.value = false
+    router.push(item.to)
+  }
 }
+function openSearch() {
+  searching.value = true
+}
+function keydown(event) {
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    event.key.toLowerCase() === 'k' &&
+    !document.querySelector('.el-overlay:not([style*="display: none"])')
+  ) {
+    event.preventDefault()
+    openSearch()
+  }
+  if (event.key === 'Escape') mobile.value = false
+}
+function resize() {
+  narrow.value = mq.matches
+  mobile.value = false
+}
+function toggleNav() {
+  if (narrow.value) mobile.value = !mobile.value
+  else compact.value = !compact.value
+}
+async function reload() {
+  await studio.refresh()
+  if (!failed.value) ElMessage.success('账号和素材已同步')
+}
+onMounted(() => {
+  studio.refresh()
+  mq.addEventListener('change', resize)
+  window.addEventListener('keydown', keydown)
+})
+onBeforeUnmount(() => {
+  mq.removeEventListener('change', resize)
+  window.removeEventListener('keydown', keydown)
+})
 </script>
-
-<style lang="scss" scoped>
-@use '@/styles/variables.scss' as *;
-
-#app {
-  min-height: 100vh;
-}
-
-.el-container {
-  height: 100vh;
-}
-
-.el-aside {
-  background-color: #001529;
-  color: #fff;
-  height: 100vh;
-  overflow: hidden;
-  transition: width 0.3s;
-  
-  .sidebar {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    
-    .logo {
-      height: 60px;
-      padding: 0 16px;
-      display: flex;
-      align-items: center;
-      background-color: #002140;
-      overflow: hidden;
-      
-      .logo-img {
-        width: 32px;
-        height: 32px;
-        margin-right: 12px;
-      }
-      
-      h2 {
-        color: #fff;
-        font-size: 16px;
-        font-weight: 600;
-        white-space: nowrap;
-        margin: 0;
-      }
-    }
-    
-    .sidebar-menu {
-      border-right: none;
-      flex: 1;
-      
-      .el-menu-item {
-        display: flex;
-        align-items: center;
-        
-        .el-icon {
-          margin-right: 10px;
-          font-size: 18px;
-        }
-      }
-    }
-  }
-}
-
-.el-header {
-  background-color: #fff;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
-  padding: 0;
-  height: 60px;
-  
-  .header-content {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    height: 100%;
-    padding: 0 16px;
-    
-    .header-left {
-      .toggle-sidebar {
-        font-size: 20px;
-        cursor: pointer;
-        color: $text-regular;
-        
-        &:hover {
-          color: $primary-color;
-        }
-      }
-    }
-    
-    .header-right {
-      .user-dropdown {
-        display: flex;
-        align-items: center;
-        cursor: pointer;
-        
-        .username {
-          margin: 0 8px;
-          color: $text-regular;
-        }
-        
-        .el-icon {
-          font-size: 12px;
-          color: $text-secondary;
-        }
-      }
-    }
-  }
-}
-
-.el-main {
-  background-color: $bg-color-page;
-  padding: 20px;
-  overflow-y: auto;
-}
-</style>

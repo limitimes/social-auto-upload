@@ -2,10 +2,10 @@ import asyncio
 import os
 import sqlite3
 import threading
-import time
 import uuid
+from contextlib import closing
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 from flask_cors import CORS
 from myUtils.auth import check_cookie
 from flask import Flask, request, jsonify, Response, render_template, send_from_directory
@@ -14,11 +14,13 @@ from conf import BASE_DIR
 from myUtils.login import get_tencent_cookie, douyin_cookie_gen, get_ks_cookie, xiaohongshu_cookie_gen
 from myUtils.postVideo import post_video_tencent, post_video_DouYin, post_video_ks, post_video_xhs
 
-active_queues = {}
-app = Flask(__name__)
+from api_docs import api_docs
 
-#允许所有来源跨域访问
-CORS(app)
+app = Flask(__name__)
+app.register_blueprint(api_docs)
+
+# 账号和素材仅供本地工作台访问。
+CORS(app, origins=[r'^https?://(localhost|127\.0\.0\.1)(:\d+)?$'])
 
 # 限制上传文件大小为160MB
 app.config['MAX_CONTENT_LENGTH'] = 160 * 1024 * 1024
@@ -109,28 +111,24 @@ def upload_save():
             "msg": "No selected file"
         }), 400
 
-    # 获取表单中的自定义文件名（可选）
-    custom_filename = request.form.get('filename', None)
-    if custom_filename:
-        filename = secure_filename(custom_filename + "." + file.filename.split('.')[-1])
-    else:
-        filename = secure_filename(file.filename)
-    if not filename:
+    # 展示名保留中文，存储名独立生成，任何用户输入都不能指定存储目录。
+    original = Path(file.filename.replace('\\', '/')).name
+    extension = Path(original).suffix
+    custom = request.form.get('filename', '').strip()
+    filename = (custom + extension if custom else original).strip()
+    if not filename or filename in ('.', '..') or any(c in filename for c in '/\\\r\n\0'):
         return jsonify({"code": 400, "data": None, "msg": "Invalid filename"}), 400
 
     try:
-        # 生成 UUID v1
-        uuid_v1 = uuid.uuid1()
-        print(f"UUID v1: {uuid_v1}")
-
-        # 构造文件名和路径
-        final_filename = f"{uuid_v1}_{filename}"
-        filepath = Path(BASE_DIR / "videoFile" / f"{uuid_v1}_{filename}")
+        safe_stem = secure_filename(Path(filename).stem)[:96] or 'media'
+        suffix = secure_filename(extension.lstrip('.'))[:16]
+        final_filename = f"{uuid.uuid4()}_{safe_stem}" + (f'.{suffix}' if suffix else '')
+        filepath = BASE_DIR / 'videoFile' / final_filename
 
         # 保存文件
         file.save(filepath)
 
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+        with closing(sqlite3.connect(BASE_DIR / 'db' / 'database.db')) as conn:
             cursor = conn.cursor()
             cursor.execute('''
                                 INSERT INTO file_records (filename, filesize, file_path)
@@ -160,7 +158,7 @@ def upload_save():
 def get_all_files():
     try:
         # 使用 with 自动管理数据库连接
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+        with closing(sqlite3.connect(BASE_DIR / 'db' / 'database.db')) as conn:
             conn.row_factory = sqlite3.Row  # 允许通过列名访问结果
             cursor = conn.cursor()
 
@@ -200,17 +198,13 @@ def get_all_files():
 def getAccounts():
     """快速获取所有账号信息，不进行cookie验证"""
     try:
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+        with closing(sqlite3.connect(BASE_DIR / 'db' / 'database.db')) as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
             cursor.execute('''
             SELECT * FROM user_info''')
             rows = cursor.fetchall()
             rows_list = [list(row) for row in rows]
-
-            print("\n📋 当前数据表内容（快速获取）：")
-            for row in rows:
-                print(row)
 
             return jsonify(
                 {
@@ -229,28 +223,19 @@ def getAccounts():
 
 @app.route("/getValidAccounts",methods=['GET'])
 async def getValidAccounts():
-    with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+    with closing(sqlite3.connect(BASE_DIR / 'db' / 'database.db')) as conn:
         cursor = conn.cursor()
         cursor.execute('''
         SELECT * FROM user_info''')
         rows = cursor.fetchall()
         rows_list = [list(row) for row in rows]
-        print("\n📋 当前数据表内容：")
-        for row in rows:
-            print(row)
         for row in rows_list:
-            flag = await check_cookie(row[1],row[2])
-            if not flag:
-                row[4] = 0
-                cursor.execute('''
-                UPDATE user_info 
-                SET status = ? 
-                WHERE id = ?
-                ''', (0,row[0]))
+            # 先完成网络校验再写入，避免等待浏览器时长期占用数据库写锁。
+            status = int(bool(await check_cookie(row[1], row[2])))
+            if row[4] != status:
+                row[4] = status
+                cursor.execute('UPDATE user_info SET status = ? WHERE id = ?', (status, row[0]))
                 conn.commit()
-                print("✅ 用户状态已更新")
-        for row in rows:
-            print(row)
         return jsonify(
                         {
                             "code": 200,
@@ -271,7 +256,7 @@ def delete_file():
 
     try:
         # 获取数据库连接
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+        with closing(sqlite3.connect(BASE_DIR / 'db' / 'database.db')) as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
 
@@ -335,7 +320,7 @@ def delete_account():
 
     try:
         # 获取数据库连接
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+        with closing(sqlite3.connect(BASE_DIR / 'db' / 'database.db')) as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
 
@@ -388,30 +373,42 @@ def login():
     # 账号名
     id = request.args.get('id')
 
-    # 模拟一个用于异步通信的队列
+    # 每个登录请求使用独立的队列，连接结束后不再持有引用。
     status_queue = Queue()
-    active_queues[id] = status_queue
-
-    def on_close():
-        print(f"清理队列: {id}")
-        del active_queues[id]
-    # 启动异步任务线程
-    thread = threading.Thread(target=run_async_function, args=(type,id,status_queue), daemon=True)
+    cancelled = threading.Event() if type in ('1', '3') else None
+    headed = type in ('1', '3') and request.args.get('headed') == '1'
+    thread = threading.Thread(target=run_async_function, args=(type, id, status_queue, headed, cancelled), daemon=True)
     thread.start()
-    response = Response(sse_stream(status_queue,), mimetype='text/event-stream')
-    response.headers['Cache-Control'] = 'no-cache'
+    response = Response(sse_stream(status_queue, cancelled), mimetype='text/event-stream')
+    response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Accel-Buffering'] = 'no'  # 关键：禁用 Nginx 缓冲
     response.headers['Content-Type'] = 'text/event-stream'
     response.headers['Connection'] = 'keep-alive'
     return response
 
+def _invalid_publish_task(data):
+    # 防止客户端误将不支持的草稿操作提交为立即发布。
+    if not isinstance(data, dict) or type(data.get('type')) is not int or data['type'] not in (1, 2, 3, 4):
+        return '请选择支持的平台'
+    if not isinstance(data.get('title'), str) or not data['title'].strip():
+        return '标题不能为空'
+    for key in ('fileList', 'accountList'):
+        values = data.get(key)
+        if not isinstance(values, list) or not values or not all(isinstance(v, str) and v.strip() for v in values):
+            return f'{key} 必须是非空文件名数组'
+    if not isinstance(data.get('isDraft', False), bool) or not isinstance(data.get('enableTimer', False), bool):
+        return '请使用布尔值指定草稿和定时选项'
+    if data.get('isDraft') and (data['type'] != 2 or data.get('enableTimer')):
+        return '仅视频号支持保存草稿，且不能同时定时发布'
+    return None
+
+
 @app.route('/postVideo', methods=['POST'])
 def postVideo():
-    # 获取JSON数据
     data = request.get_json()
-
-    if not data:
-        return jsonify({"code": 400, "msg": "请求数据不能为空", "data": None}), 400
+    error = _invalid_publish_task(data)
+    if error:
+        return jsonify({'code': 400, 'msg': error, 'data': None}), 400
 
     # 从JSON数据中提取fileList和accountList
     file_list = data.get('fileList', [])
@@ -431,20 +428,6 @@ def postVideo():
     videos_per_day = data.get('videosPerDay')
     daily_times = data.get('dailyTimes')
     start_days = data.get('startDays')
-
-    # 参数校验
-    if not file_list:
-        return jsonify({"code": 400, "msg": "文件列表不能为空", "data": None}), 400
-    if not account_list:
-        return jsonify({"code": 400, "msg": "账号列表不能为空", "data": None}), 400
-    if not type:
-        return jsonify({"code": 400, "msg": "平台类型不能为空", "data": None}), 400
-    if not title:
-        return jsonify({"code": 400, "msg": "标题不能为空", "data": None}), 400
-
-    # 打印获取到的数据（仅作为示例）
-    print("File List:", file_list)
-    print("Account List:", account_list)
 
     try:
         match type:
@@ -490,7 +473,7 @@ def updateUserinfo():
     userName = data.get('userName')
     try:
         # 获取数据库连接
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+        with closing(sqlite3.connect(BASE_DIR / 'db' / 'database.db')) as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
 
@@ -520,8 +503,13 @@ def updateUserinfo():
 def postVideoBatch():
     data_list = request.get_json()
 
-    if not isinstance(data_list, list):
-        return jsonify({"code": 400, "msg": "Expected a JSON array", "data": None}), 400
+    if not isinstance(data_list, list) or not data_list:
+        return jsonify({'code': 400, 'msg': 'Expected a nonempty JSON array', 'data': None}), 400
+    # 先检查所有任务，避免发现后续草稿参数错误前已提交首条任务。
+    for data in data_list:
+        error = _invalid_publish_task(data)
+        if error:
+            return jsonify({'code': 400, 'msg': error, 'data': None}), 400
     for data in data_list:
         # 从JSON数据中提取fileList和accountList
         file_list = data.get('fileList', [])
@@ -540,9 +528,6 @@ def postVideoBatch():
         videos_per_day = data.get('videosPerDay')
         daily_times = data.get('dailyTimes')
         start_days = data.get('startDays')
-        # 打印获取到的数据（仅作为示例）
-        print("File List:", file_list)
-        print("Account List:", account_list)
         match type:
             case 1:
                 post_video_xhs(title, file_list, tags, account_list, category, enableTimer, videos_per_day, daily_times,
@@ -552,7 +537,7 @@ def postVideoBatch():
                                    start_days, is_draft)
             case 3:
                 post_video_DouYin(title, file_list, tags, account_list, category, enableTimer, videos_per_day, daily_times,
-                          start_days, productLink, productTitle)
+                          start_days, productLink=productLink, productTitle=productTitle)
             case 4:
                 post_video_ks(title, file_list, tags, account_list, category, enableTimer, videos_per_day, daily_times,
                           start_days)
@@ -602,7 +587,7 @@ def upload_cookie():
             }), 400
 
         # 从数据库获取账号的文件路径
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+        with closing(sqlite3.connect(BASE_DIR / 'db' / 'database.db')) as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
             cursor.execute('SELECT filePath FROM user_info WHERE id = ?', (account_id,))
@@ -686,38 +671,43 @@ def download_cookie():
 
 
 # 包装函数：在线程中运行异步函数
-def run_async_function(type,id,status_queue):
-    match type:
-        case '1':
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            loop.run_until_complete(xiaohongshu_cookie_gen(id, status_queue))
-            loop.close()
-        case '2':
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            loop.run_until_complete(get_tencent_cookie(id,status_queue))
-            loop.close()
-        case '3':
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            loop.run_until_complete(douyin_cookie_gen(id,status_queue))
-            loop.close()
-        case '4':
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            loop.run_until_complete(get_ks_cookie(id,status_queue))
-            loop.close()
+def run_async_function(type, id, status_queue, headed=False, cancelled=None):
+    handlers = {
+        '1': xiaohongshu_cookie_gen,
+        '2': get_tencent_cookie,
+        '3': douyin_cookie_gen,
+        '4': get_ks_cookie,
+    }
+    handler = handlers.get(type)
+    if handler is None:
+        status_queue.put('500')
+        return
+    try:
+        options = {'cancelled': cancelled, 'headed': headed} if type in ('1', '3') else {}
+        asyncio.run(handler(id, status_queue, **options))
+    except Exception as exc:
+        app.logger.error('Web login failed for platform %s: %s', type, exc.__class__.__name__)
+        status_queue.put('500')
 
-# SSE 流生成器函数
-def sse_stream(status_queue):
-    while True:
-        if not status_queue.empty():
-            msg = status_queue.get()
-            yield f"data: {msg}\n\n"
-        else:
-            # 避免 CPU 占满
-            time.sleep(0.1)
+
+# 抖音、小红书通过心跳检测连接断开，刷新或取消后停止旧登录任务。
+def sse_stream(status_queue, cancelled=None):
+    try:
+        while True:
+            try:
+                msg = status_queue.get(timeout=2 if cancelled is not None else None)
+            except Empty:
+                yield ': keep-alive\n\n'
+                continue
+            if isinstance(msg, tuple) and msg[0] == 'login_progress':
+                yield f'event: login_progress\ndata: {msg[1]}\n\n'
+                continue
+            yield f'data: {msg}\n\n'
+            if msg in ('200', '500', 'qr_error'):
+                return
+    finally:
+        if cancelled is not None:
+            cancelled.set()
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0' ,port=5409)
+    app.run(host='127.0.0.1', port=5409)

@@ -1,1398 +1,1016 @@
 <template>
   <div class="publish-center">
-    <!-- Tab管理区域 -->
-    <div class="tab-management">
-      <div class="tab-header">
-        <div class="tab-list">
-          <div 
-            v-for="tab in tabs" 
-            :key="tab.name"
-            :class="['tab-item', { active: activeTab === tab.name }]"
-            @click="activeTab = tab.name"
-          >
-            <span>{{ tab.label }}</span>
-            <el-icon 
-              v-if="tabs.length > 1"
-              class="close-icon" 
-              @click.stop="removeTab(tab.name)"
-            >
-              <Close />
-            </el-icon>
-          </div>
-        </div>
-        <div class="tab-actions">
-          <el-button 
-            type="primary" 
-            size="small" 
-            @click="addTab"
-            class="add-tab-btn"
-          >
-            <el-icon><Plus /></el-icon>
-            添加Tab
-          </el-button>
-          <el-button 
-            type="success" 
-            size="small" 
-            @click="batchPublish"
-            :loading="batchPublishing"
-            class="batch-publish-btn"
-          >
-            批量发布
-          </el-button>
-        </div>
+    <header class="page-head">
+      <div>
+        <h1>发布中心</h1>
+        <p>每个任务对应一个平台，可为多个账号安排同一组视频。</p>
       </div>
-    </div>
-
-    <!-- 内容区域 -->
-    <div class="publish-content">
-      <div class="tab-content-wrapper">
-        <div 
-          v-for="tab in tabs" 
-          :key="tab.name"
-          v-show="activeTab === tab.name"
-          class="tab-content"
+      <div class="toolbar">
+        <button class="btn" @click="addTask()">
+          <el-icon><Plus /></el-icon>新建任务
+        </button>
+        <button
+          v-if="tasks.length > 1"
+          class="btn"
+          :disabled="!pending.length || busy"
+          @click="review(pending)"
         >
-          <!-- 发布状态提示 -->
-          <div v-if="tab.publishStatus" class="publish-status">
-            <el-alert
-              :title="tab.publishStatus.message"
-              :type="tab.publishStatus.type"
-              :closable="false"
-              show-icon
-            />
-          </div>
-
-          <!-- 视频上传区域 -->
-          <div class="upload-section">
-            <h3>视频</h3>
-            <div class="upload-options">
-              <el-button type="primary" @click="showUploadOptions(tab)" class="upload-btn">
-                <el-icon><Upload /></el-icon>
-                上传视频
-              </el-button>
-            </div>
-            
-            <!-- 已上传文件列表 -->
-            <div v-if="tab.fileList.length > 0" class="uploaded-files">
-              <h4>已上传文件：</h4>
-              <div class="file-list">
-                <div v-for="(file, index) in tab.fileList" :key="index" class="file-item">
-                  <el-link :href="file.url" target="_blank" type="primary">{{ file.name }}</el-link>
-                  <span class="file-size">{{ (file.size / 1024 / 1024).toFixed(2) }}MB</span>
-                  <el-button type="danger" size="small" @click="removeFile(tab, index)">删除</el-button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 上传选项弹窗 -->
-          <el-dialog
-            v-model="uploadOptionsVisible"
-            title="选择上传方式"
-            width="400px"
-            class="upload-options-dialog"
+          批量核对（{{ pending.length }}）
+        </button>
+      </div>
+    </header>
+    <div class="tabs" aria-label="发布任务">
+      <div v-for="item in tasks" :key="item.id" :class="['tab', { active: current.id === item.id }]">
+        <button
+          :aria-pressed="current.id === item.id"
+          :title="item.title || `任务 ${item.id}`"
+          @click="activeId = item.id"
+        >
+          <PlatformMark :type="item.type" /><span class="ellipsis"
+            >任务 {{ item.id }}{{ item.title ? ` · ${item.title}` : '' }}</span
           >
-            <div class="upload-options-content">
-              <el-button type="primary" @click="selectLocalUpload" class="option-btn">
-                <el-icon><Upload /></el-icon>
-                本地上传
-              </el-button>
-              <el-button type="success" @click="selectMaterialLibrary" class="option-btn">
-                <el-icon><Folder /></el-icon>
-                素材库
-              </el-button>
-            </div>
-          </el-dialog>
-
-          <!-- 本地上传弹窗 -->
-          <el-dialog
-            v-model="localUploadVisible"
-            title="本地上传"
-            width="600px"
-            class="local-upload-dialog"
-          >
-            <el-upload
-              class="video-upload"
-              drag
-              :auto-upload="true"
-              :action="`${apiBaseUrl}/upload`"
-              :on-success="(response, file) => handleUploadSuccess(response, file, currentUploadTab)"
-              :on-error="handleUploadError"
-              multiple
-              accept="video/*"
-              :headers="authHeaders"
-            >
-              <el-icon class="el-icon--upload"><Upload /></el-icon>
-              <div class="el-upload__text">
-                将视频文件拖到此处，或<em>点击上传</em>
-              </div>
-              <template #tip>
-                <div class="el-upload__tip">
-                  支持MP4、AVI等视频格式，可上传多个文件
-                </div>
-              </template>
-            </el-upload>
-          </el-dialog>
-
-          <!-- 批量发布进度对话框 -->
-          <el-dialog
-            v-model="batchPublishDialogVisible"
-            title="批量发布进度"
-            width="500px"
-            :close-on-click-modal="false"
-            :close-on-press-escape="false"
-            :show-close="false"
-          >
-            <div class="publish-progress">
-              <el-progress 
-                :percentage="publishProgress"
-                :status="publishProgress === 100 ? 'success' : ''"
-              />
-              <div v-if="currentPublishingTab" class="current-publishing">
-                正在发布：{{ currentPublishingTab.label }}
-              </div>
-              
-              <!-- 发布结果列表 -->
-              <div class="publish-results" v-if="publishResults.length > 0">
-                <div 
-                  v-for="(result, index) in publishResults" 
-                  :key="index"
-                  :class="['result-item', result.status]"
-                >
-                  <el-icon v-if="result.status === 'success'"><Check /></el-icon>
-                  <el-icon v-else-if="result.status === 'error'"><Close /></el-icon>
-                  <el-icon v-else><InfoFilled /></el-icon>
-                  <span class="label">{{ result.label }}</span>
-                  <span class="message">{{ result.message }}</span>
-                </div>
-              </div>
-            </div>
-            
-            <template #footer>
-              <div class="dialog-footer">
-                <el-button 
-                  @click="cancelBatchPublish" 
-                  :disabled="publishProgress === 100"
-                >
-                  取消发布
-                </el-button>
-                <el-button 
-                  type="primary" 
-                  @click="batchPublishDialogVisible = false"
-                  v-if="publishProgress === 100"
-                >
-                  关闭
-                </el-button>
-              </div>
-            </template>
-          </el-dialog>
-
-          <!-- 素材库选择弹窗 -->
-          <el-dialog
-            v-model="materialLibraryVisible"
-            title="选择素材"
-            width="800px"
-            class="material-library-dialog"
-          >
-            <div class="material-library-content">
-              <el-checkbox-group v-model="selectedMaterials">
-                <div class="material-list">
-                  <div
-                    v-for="material in materials"
-                    :key="material.id"
-                    class="material-item"
-                  >
-                    <el-checkbox :label="material.id" class="material-checkbox">
-                      <div class="material-info">
-                        <div class="material-name">{{ material.filename }}</div>
-                        <div class="material-details">
-                          <span class="file-size">{{ material.filesize }}MB</span>
-                          <span class="upload-time">{{ material.upload_time }}</span>
-                        </div>
-                      </div>
-                    </el-checkbox>
-                  </div>
-                </div>
-              </el-checkbox-group>
-            </div>
-            <template #footer>
-              <div class="dialog-footer">
-                <el-button @click="materialLibraryVisible = false">取消</el-button>
-                <el-button type="primary" @click="confirmMaterialSelection">确定</el-button>
-              </div>
-            </template>
-          </el-dialog>
-
-          <!-- 账号选择 -->
-          <div class="account-section">
-            <h3>账号</h3>
-            <div class="account-display">
-              <div class="selected-accounts">
-                <el-tag
-                  v-for="(account, index) in tab.selectedAccounts"
-                  :key="index"
-                  closable
-                  @close="removeAccount(tab, index)"
-                  class="account-tag"
-                >
-                  {{ getAccountDisplayName(account) }}
-                </el-tag>
-              </div>
-              <el-button 
-                type="primary" 
-                plain 
-                @click="openAccountDialog(tab)"
-                class="select-account-btn"
-              >
-                选择账号
-              </el-button>
-            </div>
-          </div>
-
-          <!-- 账号选择弹窗 -->
-          <el-dialog
-            v-model="accountDialogVisible"
-            title="选择账号"
-            width="600px"
-            class="account-dialog"
-          >
-            <div class="account-dialog-content">
-              <el-checkbox-group v-model="tempSelectedAccounts">
-                <div class="account-list">
-                  <el-checkbox
-                    v-for="account in availableAccounts"
-                    :key="account.id"
-                    :label="account.id"
-                    class="account-item"
-                  >
-                    <div class="account-info">
-                      <span class="account-name">{{ account.name }}</span>                      
-                    </div>
-                  </el-checkbox>
-                </div>
-              </el-checkbox-group>
-            </div>
-
-            <template #footer>
-              <div class="dialog-footer">
-                <el-button @click="accountDialogVisible = false">取消</el-button>
-                <el-button type="primary" @click="confirmAccountSelection">确定</el-button>
-              </div>
-            </template>
-          </el-dialog>
-
-          <!-- 平台选择 -->
-          <div class="platform-section">
-            <h3>平台</h3>
-            <el-radio-group v-model="tab.selectedPlatform" class="platform-radios">
-              <el-radio 
-                v-for="platform in platforms" 
-                :key="platform.key"
-                :label="platform.key"
-                class="platform-radio"
-              >
-                {{ platform.name }}
-              </el-radio>
-            </el-radio-group>
-          </div>
-
-          <!-- 原创声明 -->
-          <div class="original-section">
-            <el-checkbox
-              v-model="tab.isOriginal"
-              label="声明原创"
-              class="original-checkbox"
-            />
-          </div>
-
-          <!-- 草稿选项 (仅在视频号可见) -->
-          <div v-if="tab.selectedPlatform === 2" class="draft-section">
-            <el-checkbox
-              v-model="tab.isDraft"
-              label="视频号仅保存草稿(用手机发布)"
-              class="draft-checkbox"
-            />
-          </div>
-
-          <!-- 标签 (仅在抖音可见) -->
-          <div v-if="tab.selectedPlatform === 3" class="product-section">
-            <h3>商品链接</h3>
-            <el-input
-              v-model="tab.productTitle"
-              type="text"
-              :rows="1"
-              placeholder="请输入商品名称"
-              maxlength="200"
-              class="product-name-input"
-            />
-            <el-input
-              v-model="tab.productLink"
-              type="text"
-              :rows="1"
-              placeholder="请输入商品链接"
-              maxlength="200"
-              class="product-link-input"
-            />
-          </div>
-
-          <!-- 标题输入 -->
-          <div class="title-section">
-            <h3>标题</h3>
-            <el-input
-              v-model="tab.title"
-              type="textarea"
-              :rows="3"
-              placeholder="请输入标题"
-              maxlength="100"
-              show-word-limit
-              class="title-input"
-            />
-          </div>
-
-          <!-- 话题输入 -->
-          <div class="topic-section">
-            <h3>话题</h3>
-            <div class="topic-display">
-              <div class="selected-topics">
-                <el-tag
-                  v-for="(topic, index) in tab.selectedTopics"
-                  :key="index"
-                  closable
-                  @close="removeTopic(tab, index)"
-                  class="topic-tag"
-                >
-                  #{{ topic }}
-                </el-tag>
-              </div>
-              <el-button 
-                type="primary" 
-                plain 
-                @click="openTopicDialog(tab)"
-                class="select-topic-btn"
-              >
-                添加话题
-              </el-button>
-            </div>
-          </div>
-
-          <!-- 添加话题弹窗 -->
-          <el-dialog
-            v-model="topicDialogVisible"
-            title="添加话题"
-            width="600px"
-            class="topic-dialog"
-          >
-            <div class="topic-dialog-content">
-              <!-- 自定义话题输入 -->
-              <div class="custom-topic-input">
-                <el-input
-                  v-model="customTopic"
-                  placeholder="输入自定义话题"
-                  class="custom-input"
-                >
-                  <template #prepend>#</template>
-                </el-input>
-                <el-button type="primary" @click="addCustomTopic">添加</el-button>
-              </div>
-
-              <!-- 推荐话题 -->
-              <div class="recommended-topics">
-                <h4>推荐话题</h4>
-                <div class="topic-grid">
-                  <el-button
-                    v-for="topic in recommendedTopics"
-                    :key="topic"
-                    :type="currentTab?.selectedTopics?.includes(topic) ? 'primary' : 'default'"
-                    @click="toggleRecommendedTopic(topic)"
-                    class="topic-btn"
-                  >
-                    {{ topic }}
-                  </el-button>
-                </div>
-              </div>
-            </div>
-
-            <template #footer>
-              <div class="dialog-footer">
-                <el-button @click="topicDialogVisible = false">取消</el-button>
-                <el-button type="primary" @click="confirmTopicSelection">确定</el-button>
-              </div>
-            </template>
-          </el-dialog>
-
-          <!-- 定时发布 -->
-          <div class="schedule-section">
-            <h3>定时发布</h3>
-            <div class="schedule-controls">
-              <el-switch
-                v-model="tab.scheduleEnabled"
-                active-text="定时发布"
-                inactive-text="立即发布"
-              />
-              <div v-if="tab.scheduleEnabled" class="schedule-settings">
-                <div class="schedule-item">
-                  <span class="label">每天发布视频数：</span>
-                  <el-select v-model="tab.videosPerDay" placeholder="选择发布数量">
-                    <el-option
-                      v-for="num in 55"
-                      :key="num"
-                      :label="num"
-                      :value="num"
-                    />
-                  </el-select>
-                </div>
-                <div class="schedule-item">
-                  <span class="label">每天发布时间：</span>
-                  <el-time-select
-                    v-for="(time, index) in tab.dailyTimes"
-                    :key="index"
-                    v-model="tab.dailyTimes[index]"
-                    start="00:00"
-                    step="00:30"
-                    end="23:30"
-                    placeholder="选择时间"
-                  />
-                  <el-button
-                    v-if="tab.dailyTimes.length < tab.videosPerDay"
-                    type="primary"
-                    size="small"
-                    @click="tab.dailyTimes.push('10:00')"
-                  >
-                    添加时间
-                  </el-button>
-                </div>
-                <div class="schedule-item">
-                  <span class="label">开始天数：</span>
-                  <el-select v-model="tab.startDays" placeholder="选择开始天数">
-                    <el-option :label="'明天'" :value="0" />
-                    <el-option :label="'后天'" :value="1" />
-                  </el-select>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 操作按钮 -->
-          <div class="action-buttons">
-            <el-button size="small" @click="cancelPublish(tab)">取消</el-button>
-            <el-button
-              size="small"
-              type="primary"
-              @click="confirmPublish(tab)"
-              :loading="tab.publishing || false"
-            >
-              {{ tab.publishing ? '发布中...' : '发布' }}
-            </el-button>
-          </div>
-        </div>
+          <small v-if="item.state" :class="item.state">{{ states[item.state] }}</small>
+        </button>
+        <button :aria-label="`移除任务 ${item.id}`" class="close" @click="removeTask(item)">
+          <el-icon><Close /></el-icon>
+        </button>
       </div>
     </div>
+    <div v-if="current.state" class="panel receipt" role="status">
+      <div>
+        <b :class="current.state">{{ states[current.state] }}</b> · {{ current.detail }}
+        <p class="muted">请先到平台核实，避免重复发布。已有提交记录的任务不会加入批量提交。</p>
+      </div>
+      <button class="btn" :disabled="busy" @click="reopen">重新编辑</button>
+    </div>
+    <div class="layout">
+      <div class="panel editor" :key="current.id" :inert="busy || !!current.state">
+        <section>
+          <div class="between">
+            <h2>平台与账号</h2>
+            <router-link class="action-link" to="/account-management"
+              >管理账号<el-icon><ArrowRight /></el-icon
+            ></router-link>
+          </div>
+          <div class="platforms" role="group" aria-label="选择平台">
+            <button
+              v-for="p in platforms"
+              :key="p.id"
+              :aria-pressed="p.id === current.type"
+              @click="selectPlatform(p.id)"
+            >
+              <PlatformMark :type="p.id" />{{ p.name }}
+            </button>
+          </div>
+          <el-select
+            v-model="current.accounts"
+            multiple
+            filterable
+            clearable
+            :reserve-keyword="false"
+            :loading="studio.loading"
+            aria-label="发布账号"
+            placeholder="选择一个或多个账号"
+            no-data-text="该平台暂无账号"
+          >
+            <el-option
+              v-for="a in platformAccounts"
+              :key="a.id"
+              :value="a.id"
+              :disabled="!available(a) && !current.accounts.includes(a.id)"
+              :label="`${a.name} · #${a.id}${available(a) ? '' : '（不可用）'}`"
+            />
+          </el-select>
+          <p v-if="!studio.loading && !platformAccounts.some(available)" class="note">
+            {{
+              platformAccounts.length ? '该平台的账号已失效，请重新登录。' : '还没有该平台的账号，请先添加。'
+            }}
+          </p>
+        </section>
+        <section>
+          <div class="between">
+            <h2>
+              视频素材 <small class="muted">{{ current.videos.length }} 条</small>
+            </h2>
+            <button class="action-link" @click="upload('video')">
+              <el-icon><Upload /></el-icon>本地上传
+            </button>
+          </div>
+          <el-select
+            v-model="current.videos"
+            multiple
+            clearable
+            filterable
+            collapse-tags
+            :reserve-keyword="false"
+            :loading="studio.loading"
+            placeholder="从素材库多选视频，按选择顺序发布"
+            aria-label="选择视频素材"
+            no-data-text="暂无可发布的视频，请先上传"
+          >
+            <el-option v-for="f in videos" :key="f.id" :label="fileLabel(f)" :value="f.id" />
+          </el-select>
+          <div v-for="(id, index) in current.videos" :key="id" class="video-row">
+            <span class="index">{{ index + 1 }}</span>
+            <div class="file">
+              <template v-if="videoMap.has(id)">
+                <a
+                  :href="mediaURL(videoMap.get(id).file_path)"
+                  target="_blank"
+                  rel="noopener"
+                  class="ellipsis"
+                  :title="fileLabel(videoMap.get(id))"
+                  >{{ videoMap.get(id).filename }}</a
+                >
+                <small class="muted"
+                  >#{{ id }} · {{ videoMap.get(id).filesize }} MB<span v-if="current.mode === 'scheduled'">
+                    · {{ slotLabel(current, index) }}</span
+                  ></small
+                >
+              </template>
+              <span v-else class="unknown">素材 #{{ id }} 不可用</span>
+            </div>
+            <button
+              class="icon-btn"
+              :disabled="!index"
+              :aria-label="`上移视频 ${index + 1}`"
+              @click="move(index, -1)"
+            >
+              <el-icon><ArrowUp /></el-icon>
+            </button>
+            <button
+              class="icon-btn"
+              :disabled="index === current.videos.length - 1"
+              :aria-label="`下移视频 ${index + 1}`"
+              @click="move(index, 1)"
+            >
+              <el-icon><ArrowDown /></el-icon>
+            </button>
+            <button
+              class="icon-btn"
+              :aria-label="`移除视频 ${index + 1}`"
+              @click="current.videos.splice(index, 1)"
+            >
+              <el-icon><Close /></el-icon>
+            </button>
+          </div>
+        </section>
+        <section>
+          <h2>发布文案</h2>
+          <label class="field"
+            >标题<el-input
+              v-model="current.title"
+              :maxlength="titleLimit(current)"
+              show-word-limit
+              placeholder="这组视频将共用同一标题"
+          /></label>
+          <label class="field"
+            >话题（可选）<el-input
+              v-model="current.topics"
+              clearable
+              placeholder="用空格、逗号或 # 分隔多个话题"
+          /></label>
+          <div class="tags">
+            <button v-for="tag in tags(current)" :key="tag" @click="removeTag(tag)">
+              #{{ tag }} <el-icon><Close /></el-icon>
+            </button>
+            <el-popover placement="bottom-start" trigger="click" :width="268">
+              <template #reference
+                ><button class="action-link">
+                  <el-icon><Plus /></el-icon>常用话题
+                </button></template
+              >
+              <div class="tags">
+                <button
+                  v-for="tag in suggestions"
+                  :key="tag"
+                  :disabled="tags(current).includes(tag)"
+                  @click="current.topics += ` #${tag}`"
+                >
+                  #{{ tag }}
+                </button>
+              </div>
+            </el-popover>
+          </div>
+          <details v-if="current.type === 3" class="options">
+            <summary>抖音封面与商品（可选）</summary>
+            <div class="between">
+              <span>横版封面</span
+              ><button class="action-link" @click="upload('image')">
+                <el-icon><Upload /></el-icon>上传封面
+              </button>
+            </div>
+            <div class="cover">
+              <img
+                v-if="imageMap.has(current.cover)"
+                :src="mediaURL(imageMap.get(current.cover).file_path)"
+                alt="已选封面"
+              />
+              <el-select
+                v-model="current.cover"
+                clearable
+                filterable
+                aria-label="横版封面"
+                placeholder="从素材库选择图片"
+                no-data-text="暂无可用封面"
+              >
+                <el-option v-for="f in images" :key="f.id" :label="fileLabel(f)" :value="f.id" />
+              </el-select>
+            </div>
+            <label class="field"
+              >商品短标题<el-input
+                v-model="current.productTitle"
+                :maxlength="10"
+                show-word-limit
+                placeholder="与商品链接一同填写"
+            /></label>
+            <label class="field"
+              >商品链接<el-input v-model="current.productLink" clearable placeholder="https://"
+            /></label>
+          </details>
+        </section>
+        <section>
+          <h2>发布时间</h2>
+          <el-radio-group v-model="current.mode" aria-label="发布方式">
+            <el-radio value="immediate">立即发布</el-radio>
+            <el-radio value="scheduled">定时发布</el-radio>
+            <el-radio v-if="current.type === 2" value="draft">仅保存草稿</el-radio>
+          </el-radio-group>
+          <template v-if="current.mode === 'scheduled'">
+            <div class="timing">
+              <label class="field"
+                >开始日期<el-select v-model="current.startDays"
+                  ><el-option label="明天" :value="0" /><el-option label="后天" :value="1" /></el-select
+              ></label>
+              <label class="field"
+                >每日时段（每天 {{ current.hours.length }} 条）
+                <el-select
+                  v-model="current.hours"
+                  multiple
+                  placeholder="选择整点"
+                  @change="current.hours.sort((a, b) => a - b)"
+                >
+                  <el-option v-for="h in 24" :key="h" :label="hourLabel(h - 1)" :value="h - 1" />
+                </el-select>
+              </label>
+            </div>
+            <p class="note">按本地服务时间从早到晚排期，超出当天时段的顺延至次日。需提前超过 2 小时。</p>
+          </template>
+          <p v-if="current.mode === 'draft'" class="note">仅提交至视频号草稿箱，不直接发表。</p>
+        </section>
+      </div>
+      <aside class="panel summary">
+        <div class="between">
+          <h2>任务核对</h2>
+          <small class="muted">任务 {{ current.id }}</small>
+        </div>
+        <div class="count">
+          <strong>{{ count(current) }}</strong> 条{{ current.mode === 'draft' ? '草稿' : '发布' }}
+          <p>{{ current.videos.length }} 条视频 × {{ current.accounts.length }} 个账号</p>
+        </div>
+        <dl>
+          <dt>平台</dt>
+          <dd>{{ platformName(current.type) }}</dd>
+          <dt>账号</dt>
+          <dd>{{ accountNames(current) || '待选择' }}</dd>
+          <dt>时间</dt>
+          <dd>{{ timeLabel(current) }}</dd>
+          <template v-if="current.type === 3 && current.cover"
+            ><dt>封面</dt>
+            <dd>{{ imageMap.get(current.cover)?.filename || '不可用' }}</dd></template
+          >
+          <template v-if="current.type === 3 && current.productTitle"
+            ><dt>商品</dt>
+            <dd>{{ current.productTitle }}</dd></template
+          >
+        </dl>
+        <p v-if="notice[current.type]" class="note">{{ notice[current.type] }}</p>
+        <p v-if="!current.state" class="check" aria-live="polite">
+          <el-icon><InfoFilled v-if="problem" /><CircleCheckFilled v-else /></el-icon
+          >{{ problem || '必填项已齐，可核对明细' }}
+        </p>
+        <button
+          class="btn primary"
+          :disabled="busy || !!current.state || !!problem"
+          @click="review([current])"
+        >
+          <el-icon><Promotion /></el-icon
+          >{{ current.state ? states[current.state] : current.mode === 'draft' ? '核对草稿' : '核对并发布' }}
+        </button>
+        <button class="btn" :disabled="busy" @click="addTask(current)">
+          <el-icon><CopyDocument /></el-icon>复制为新任务
+        </button>
+        <p class="note">
+          {{ storageError ? '浏览器暂存不可用，请勿离开此页。' : '编辑内容暂存在当前浏览器标签页。' }}
+        </p>
+      </aside>
+    </div>
+    <UploadDialog v-model="showUpload" @uploaded="onUploaded" />
+    <el-dialog
+      v-model="dialog"
+      :title="busy ? '正在提交' : '提交前核对'"
+      width="640px"
+      align-center
+      :show-close="!busy"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!busy"
+    >
+      <p>
+        {{ queue.length }} 个任务，共 {{ total }} 条操作。{{
+          busy ? '请保持页面开启，等待服务返回。' : '将依次提交，遇到异常即停止。请确认以下账号、内容和时间。'
+        }}
+      </p>
+      <div class="reviews">
+        <article v-for="item in queue" :key="item.id">
+          <div class="between">
+            <b>任务 {{ item.id }} · {{ item.platform }} · {{ item.timing }}</b
+            ><b>{{ item.amount }} 条</b>
+          </div>
+          <p>账号：{{ item.accounts }}</p>
+          <p>
+            标题：{{ item.data.title }}
+            <span class="muted">{{ item.data.tags.map((tag) => `#${tag}`).join(' ') }}</span>
+          </p>
+          <p v-if="item.cover">横版封面：{{ item.cover }}</p>
+          <p v-if="item.data.productTitle">
+            商品：{{ item.data.productTitle }} · {{ item.data.productLink }}
+          </p>
+          <ol>
+            <li v-for="video in item.files" :key="video">{{ video }}</li>
+          </ol>
+          <p v-if="notice[item.data.type]" class="note">{{ notice[item.data.type] }}</p>
+        </article>
+      </div>
+      <template #footer>
+        <div v-if="busy" class="between">
+          <span role="status">正在处理第 {{ progress }} / {{ queue.length }} 个任务</span>
+          <button v-if="progress < queue.length" class="btn" :disabled="stop" @click="stop = true">
+            {{ stop ? '已取消后续任务' : '取消后续任务' }}
+          </button>
+        </div>
+        <div v-else class="toolbar actions">
+          <button class="btn" @click="dialog = false">返回编辑</button
+          ><button class="btn primary" @click="submit">确认提交 {{ total }} 条</button>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
-import { Upload, Plus, Close, Folder } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { useAccountStore } from '@/stores/account'
-import { useAppStore } from '@/stores/app'
-import { materialApi } from '@/api/material'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { useStudio, platforms, mediaURL } from '@/stores/studio'
 import { http } from '@/utils/request'
+import UploadDialog from '@/components/UploadDialog.vue'
+import PlatformMark from '@/components/PlatformMark.vue'
 
-// API base URL
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5409'
-
-// Authorization headers
-const authHeaders = computed(() => ({
-  'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
-}))
-
-// 当前激活的tab
-const activeTab = ref('tab1')
-
-// tab计数器
-let tabCounter = 1
-
-// 获取应用状态管理
-const appStore = useAppStore()
-
-// 上传相关状态
-const uploadOptionsVisible = ref(false)
-const localUploadVisible = ref(false)
-const materialLibraryVisible = ref(false)
-const currentUploadTab = ref(null)
-const selectedMaterials = ref([])
-const materials = computed(() => appStore.materials)
-
-// 批量发布相关状态
-const batchPublishing = ref(false)
-const batchPublishMessage = ref('')
-const batchPublishType = ref('info')
-
-// 平台列表 - 对应后端type字段
-const platforms = [
-  { key: 3, name: '抖音' },
-  { key: 4, name: '快手' },
-  { key: 2, name: '视频号' },
-  { key: 1, name: '小红书' }
-]
-
-const defaultTabInit = {
-  name: 'tab1',
-  label: '发布1',
-  fileList: [], // 后端返回的文件名列表
-  displayFileList: [], // 用于显示的文件列表
-  selectedAccounts: [], // 选中的账号ID列表
-  selectedPlatform: 1, // 选中的平台（单选）
+const studio = useStudio(),
+  route = useRoute(),
+  router = useRouter()
+const states = { sent: '已提交', unknown: '待核实', running: '提交中' }
+const notice = {
+  1: '小红书上传器会尝试选择「来源转载」。',
+  2: '视频号上传器会尝试标注「含 AI 生成内容」，并自动生成短标题。'
+}
+const suggestions =
+  '游戏 电影 音乐 美食 旅行 文化 科技 生活 娱乐 体育 教育 艺术 健康 时尚 美妆 摄影 宠物 汽车'.split(' ')
+const storageKey = 'sau.publish.v1'
+const storageError = ref(false),
+  busy = ref(false),
+  showUpload = ref(false),
+  dialog = ref(false)
+const queue = ref([]),
+  progress = ref(0),
+  stop = ref(false)
+const total = computed(() => queue.value.reduce((sum, item) => sum + item.amount, 0))
+const emptyTask = (id) => ({
+  id,
+  type: platforms[0].id,
+  accounts: [],
+  videos: [],
   title: '',
-  productLink: '', // 商品链接
-  productTitle: '', // 商品名称
-  selectedTopics: [], // 话题列表（不带#号）
-  scheduleEnabled: false, // 定时发布开关
-  videosPerDay: 1, // 每天发布视频数量
-  dailyTimes: ['10:00'], // 每天发布时间点列表
-  startDays: 0, // 从今天开始计算的发布天数，0表示明天，1表示后天
-  publishStatus: null, // 发布状态，包含message和type
-  publishing: false, // 发布状态，用于控制按钮loading效果
-  isDraft: false, // 是否保存为草稿，仅视频号平台可见
-  isOriginal: false // 是否标记为原创
-}
-
-// helper to create a fresh deep-copied tab from defaultTabInit
-const makeNewTab = () => {
-  // prefer structuredClone when available (newer browsers/node), fallback to JSON
-  try {
-    return typeof structuredClone === 'function' ? structuredClone(defaultTabInit) : JSON.parse(JSON.stringify(defaultTabInit))
-  } catch (e) {
-    return JSON.parse(JSON.stringify(defaultTabInit))
-  }
-}
-
-// tab页数据 - 默认只有一个tab (use deep copy to avoid shared refs)
-const tabs = reactive([
-  makeNewTab()
-])
-
-// 账号相关状态
-const accountDialogVisible = ref(false)
-const tempSelectedAccounts = ref([])
-const currentTab = ref(null)
-
-// 获取账号状态管理
-const accountStore = useAccountStore()
-
-// 根据选择的平台获取可用账号列表
-const availableAccounts = computed(() => {
-  const platformMap = {
-    3: '抖音',
-    2: '视频号',
-    1: '小红书',
-    4: '快手'
-  }
-  const currentPlatform = currentTab.value ? platformMap[currentTab.value.selectedPlatform] : null
-  return currentPlatform ? accountStore.accounts.filter(acc => acc.platform === currentPlatform) : []
+  topics: '',
+  mode: 'immediate',
+  startDays: 0,
+  hours: [10],
+  cover: null,
+  productTitle: '',
+  productLink: '',
+  state: '',
+  detail: ''
 })
 
-// 话题相关状态
-const topicDialogVisible = ref(false)
-const customTopic = ref('')
-
-// 推荐话题列表
-const recommendedTopics = [
-  '游戏', '电影', '音乐', '美食', '旅行', '文化',
-  '科技', '生活', '娱乐', '体育', '教育', '艺术',
-  '健康', '时尚', '美妆', '摄影', '宠物', '汽车'
-]
-
-// 添加新tab
-const addTab = () => {
-  tabCounter++
-  const newTab = makeNewTab()
-  newTab.name = `tab${tabCounter}`
-  newTab.label = `发布${tabCounter}`
-  tabs.push(newTab)
-  activeTab.value = newTab.name
-}
-
-// 删除tab
-const removeTab = (tabName) => {
-  const index = tabs.findIndex(tab => tab.name === tabName)
-  if (index > -1) {
-    tabs.splice(index, 1)
-    // 如果删除的是当前激活的tab，切换到第一个tab
-    if (activeTab.value === tabName && tabs.length > 0) {
-      activeTab.value = tabs[0].name
-    }
-  }
-}
-
-// 处理文件上传成功
-const handleUploadSuccess = (response, file, tab) => {
-  if (response.code === 200) {
-    // 获取文件路径
-    const filePath = response.data.path || response.data
-    // 从路径中提取文件名
-    const filename = filePath.split('/').pop()
-    
-    // 保存文件信息到fileList，包含文件路径和其他信息
-    const fileInfo = {
-      name: file.name,
-      url: materialApi.getMaterialPreviewUrl(filename), // 使用getMaterialPreviewUrl生成预览URL
-      path: filePath,
-      size: file.size,
-      type: file.type
-    }
-    
-    // 添加到文件列表
-    tab.fileList.push(fileInfo)
-    
-    // 更新显示列表
-    tab.displayFileList = [...tab.fileList.map(item => ({
-      name: item.name,
-      url: item.url
-    }))]
-    
-    ElMessage.success('文件上传成功')
-  } else {
-    ElMessage.error(response.msg || '上传失败')
-  }
-}
-
-// 处理文件上传失败
-const handleUploadError = (error) => {
-  ElMessage.error('文件上传失败')
-}
-
-// 删除已上传文件
-const removeFile = (tab, index) => {
-  // 从文件列表中删除
-  tab.fileList.splice(index, 1)
-  
-  // 更新显示列表
-  tab.displayFileList = [...tab.fileList.map(item => ({
-    name: item.name,
-    url: item.url
-  }))]
-  
-  ElMessage.success('文件删除成功')
-}
-
-// 话题相关方法
-// 打开添加话题弹窗
-const openTopicDialog = (tab) => {
-  currentTab.value = tab
-  topicDialogVisible.value = true
-}
-
-// 添加自定义话题
-const addCustomTopic = () => {
-  if (!customTopic.value.trim()) {
-    ElMessage.warning('请输入话题内容')
-    return
-  }
-  if (currentTab.value && !currentTab.value.selectedTopics.includes(customTopic.value.trim())) {
-    currentTab.value.selectedTopics.push(customTopic.value.trim())
-    customTopic.value = ''
-    ElMessage.success('话题添加成功')
-  } else {
-    ElMessage.warning('话题已存在')
-  }
-}
-
-// 切换推荐话题
-const toggleRecommendedTopic = (topic) => {
-  if (!currentTab.value) return
-  
-  const index = currentTab.value.selectedTopics.indexOf(topic)
-  if (index > -1) {
-    currentTab.value.selectedTopics.splice(index, 1)
-  } else {
-    currentTab.value.selectedTopics.push(topic)
-  }
-}
-
-// 删除话题
-const removeTopic = (tab, index) => {
-  tab.selectedTopics.splice(index, 1)
-}
-
-// 确认添加话题
-const confirmTopicSelection = () => {
-  topicDialogVisible.value = false
-  customTopic.value = ''
-  currentTab.value = null
-  ElMessage.success('添加话题完成')
-}
-
-// 账号选择相关方法
-// 打开账号选择弹窗
-const openAccountDialog = (tab) => {
-  currentTab.value = tab
-  tempSelectedAccounts.value = [...tab.selectedAccounts]
-  accountDialogVisible.value = true
-}
-
-// 确认账号选择
-const confirmAccountSelection = () => {
-  if (currentTab.value) {
-    currentTab.value.selectedAccounts = [...tempSelectedAccounts.value]
-  }
-  accountDialogVisible.value = false
-  currentTab.value = null
-  ElMessage.success('账号选择完成')
-}
-
-// 删除选中的账号
-const removeAccount = (tab, index) => {
-  tab.selectedAccounts.splice(index, 1)
-}
-
-// 获取账号显示名称
-const getAccountDisplayName = (accountId) => {
-  const account = accountStore.accounts.find(acc => acc.id === accountId)
-  return account ? account.name : accountId
-}
-
-// 取消发布
-const cancelPublish = (tab) => {
-  ElMessage.info('已取消发布')
-}
-
-// 确认发布
-const confirmPublish = async (tab) => {
-  // 防止重复点击
-  if (tab.publishing) {
-    throw new Error('正在发布中，请稍候...')
-  }
-
-  tab.publishing = true // 设置发布状态为进行中
-
-  // 数据验证
-  if (tab.fileList.length === 0) {
-    ElMessage.error('请先上传视频文件')
-    tab.publishing = false
-    throw new Error('请先上传视频文件')
-  }
-  if (!tab.title.trim()) {
-    ElMessage.error('请输入标题')
-    tab.publishing = false
-    throw new Error('请输入标题')
-  }
-  if (!tab.selectedPlatform) {
-    ElMessage.error('请选择发布平台')
-    tab.publishing = false
-    throw new Error('请选择发布平台')
-  }
-  if (tab.selectedAccounts.length === 0) {
-    ElMessage.error('请选择发布账号')
-    tab.publishing = false
-    throw new Error('请选择发布账号')
-  }
-
-  // 构造发布数据，符合后端API格式
-  const publishData = {
-    type: tab.selectedPlatform,
-    title: tab.title,
-    tags: tab.selectedTopics, // 不带#号的话题列表
-    fileList: tab.fileList.map(file => file.path), // 只发送文件路径
-    accountList: tab.selectedAccounts.map(accountId => {
-      const account = accountStore.accounts.find(acc => acc.id === accountId)
-      return account ? account.filePath : accountId
-    }), // 发送账号的文件路径
-    enableTimer: tab.scheduleEnabled ? 1 : 0,
-    videosPerDay: tab.scheduleEnabled ? tab.videosPerDay || 1 : 1,
-    dailyTimes: tab.scheduleEnabled ? tab.dailyTimes || ['10:00'] : ['10:00'],
-    startDays: tab.scheduleEnabled ? tab.startDays || 0 : 0,
-    category: tab.isOriginal ? 1 : 0, // 1表示原创，0表示非原创
-    productLink: tab.productLink.trim() || '',
-    productTitle: tab.productTitle.trim() || '',
-    isDraft: tab.isDraft
-  }
-
-  // 调用后端发布API（使用统一的http封装）
+// 仅暂存编辑字段与库内 ID；请求参数和账号文件名始终由当前工作区数据生成。
+function restore() {
   try {
-    const data = await http.post('/postVideo', publishData)
-    tab.publishStatus = {
-      message: '发布成功',
-      type: 'success'
+    const saved = JSON.parse(sessionStorage.getItem(storageKey))
+    if (saved?.tasks?.length) {
+      for (const item of saved.tasks) {
+        if (item.state === 'running') {
+          item.state = 'unknown'
+          item.detail = '上次提交期间页面已关闭，未能获取结果。'
+        }
+      }
+      return saved
     }
-    // 清空当前tab的数据
-    tab.fileList = []
-    tab.displayFileList = []
-    tab.title = ''
-    tab.selectedTopics = []
-    tab.selectedAccounts = []
-    tab.scheduleEnabled = false
-  } catch (error) {
-    console.error('发布错误:', error)
-    tab.publishStatus = {
-      message: `发布失败：${error.message || '请检查网络连接'}`,
-      type: 'error'
+  } catch {
+    storageError.value = true
+  }
+  return { tasks: [emptyTask(1)], active: 1 }
+}
+const saved = restore(),
+  tasks = ref(saved.tasks),
+  activeId = ref(saved.active)
+const current = computed(() => tasks.value.find((t) => t.id === activeId.value) || tasks.value[0])
+const pending = computed(() => tasks.value.filter((t) => !t.state))
+watch(
+  [tasks, activeId],
+  () => {
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify({ tasks: tasks.value, active: current.value.id }))
+    } catch {
+      storageError.value = true
     }
-    throw error
-  } finally {
-    tab.publishing = false
+  },
+  { deep: true }
+)
+
+const available = (a) => a?.status === 1 && !!a.filePath
+const platformName = (type) => platforms.find((p) => p.id === type)?.name
+const platformAccounts = computed(() => studio.accounts.filter((a) => a.type === current.value.type))
+const accountMap = computed(() => new Map(studio.accounts.map((a) => [a.id, a])))
+const accountNames = (t) =>
+  t.accounts.map((id) => `${accountMap.value.get(id)?.name || '不可用'} #${id}`).join('、')
+const videos = computed(() =>
+  studio.files.filter((f) => f.kind === 'video' && /\.(mp4|mov|avi|mkv|m4v|webm|flv|wmv)$/i.test(f.file_path))
+)
+const images = computed(() =>
+  studio.files.filter((f) => f.kind === 'image' && /\.(jpe?g|png|webp|bmp)$/i.test(f.file_path))
+)
+const videoMap = computed(() => new Map(videos.value.map((f) => [f.id, f])))
+const imageMap = computed(() => new Map(images.value.map((f) => [f.id, f])))
+const fileLabel = (f) => `${f.filename} · #${f.id}`
+const count = (t) => t.accounts.length * t.videos.length
+const titleLimit = (t) => ({ 1: 20, 3: 30 })[t.type] || 100
+const tags = (t) => [...new Set(t.topics.split(/[\s#＃,，、]+/).filter(Boolean))]
+function removeTag(tag) {
+  current.value.topics = tags(current.value)
+    .filter((item) => item !== tag)
+    .join(' ')
+}
+
+function addTask(source) {
+  const id = Math.max(...tasks.value.map((t) => t.id)) + 1
+  const task = source ? { ...JSON.parse(JSON.stringify(source)), id, state: '', detail: '' } : emptyTask(id)
+  tasks.value.push(task)
+  activeId.value = id
+  nextTick(() =>
+    document
+      .querySelector('.publish-center .tab.active')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  )
+}
+async function removeTask(item) {
+  if (busy.value) return
+  const ok = await ElMessageBox.confirm(
+    `确定移除任务 ${item.id} 的编辑内容？不会删除素材或撤回已提交的内容。`,
+    '移除任务',
+    { confirmButtonText: '移除', cancelButtonText: '取消' }
+  ).catch(() => false)
+  if (!ok) return
+  const index = tasks.value.indexOf(item)
+  tasks.value.splice(index, 1)
+  if (!tasks.value.length) tasks.value.push(emptyTask(1))
+  if (activeId.value === item.id) activeId.value = (tasks.value[index] || tasks.value.at(-1)).id
+}
+async function reopen() {
+  const item = current.value
+  const ok = await ElMessageBox.confirm(
+    '请先核实平台记录。重新编辑会让该任务再次参与批量提交，可能导致重复发布。',
+    '重新编辑任务',
+    { confirmButtonText: '已核实，重新编辑', cancelButtonText: '保留记录' }
+  ).catch(() => false)
+  if (ok) {
+    item.state = ''
+    item.detail = ''
   }
 }
-
-// 显示上传选项
-const showUploadOptions = (tab) => {
-  currentUploadTab.value = tab
-  uploadOptionsVisible.value = true
+function selectPlatform(type) {
+  const t = current.value
+  if (type === t.type) return
+  t.type = type
+  t.accounts = []
+  if (t.mode === 'draft') t.mode = 'immediate'
+}
+function move(index, delta) {
+  const ids = current.value.videos
+  ids.splice(index + delta, 0, ids.splice(index, 1)[0])
+}
+let uploadKind
+function upload(kind) {
+  uploadKind = kind
+  showUpload.value = true
+}
+function onUploaded(files) {
+  const t = current.value
+  if (uploadKind === 'video') {
+    const ids = files.filter((f) => videoMap.value.has(f.id)).map((f) => f.id)
+    t.videos = [...new Set([...t.videos, ...ids])]
+    if (ids.length !== files.length) ElMessage.warning('仅将可发布的视频加入当前任务，其他文件留在素材库。')
+  } else if (files.length === 1 && imageMap.value.has(files[0].id)) t.cover = files[0].id
+  else ElMessage.info('请从素材库选择一张 JPG、PNG、WebP 或 BMP 图片作为封面。')
 }
 
-// 选择本地上传
-const selectLocalUpload = () => {
-  uploadOptionsVisible.value = false
-  localUploadVisible.value = true
+// 直达发布页时先等 App 的首轮刷新。已有选择冲突时保留原任务，另建一个。
+function preselect() {
+  const { material, account, ...query } = route.query
+  if (
+    route.name !== 'PublishCenter' ||
+    (material === undefined && account === undefined) ||
+    studio.loading ||
+    busy.value ||
+    dialog.value ||
+    showUpload.value
+  )
+    return
+  if ((material !== undefined && studio.fileError) || (account !== undefined && studio.accountError)) return
+  const lookup = (map, id) => typeof id === 'string' && /^\d+$/.test(id) && map.get(Number(id))
+  const video = lookup(videoMap.value, material),
+    person = lookup(accountMap.value, account)
+  const valid = available(person) && platformName(person.type)
+  if (material !== undefined && !video) ElMessage.warning('该素材不存在或格式不支持视频发布。')
+  if (account !== undefined && !valid) ElMessage.warning('该账号不可用，请检查登录状态。')
+  if (video || valid) {
+    const t = current.value
+    if (
+      t.state ||
+      (video && t.videos.length && !t.videos.includes(video.id)) ||
+      (valid && t.accounts.length && !t.accounts.includes(person.id)) ||
+      (valid &&
+        t.type !== person.type &&
+        (t.title || t.topics || t.cover || t.productTitle || t.productLink || t.mode !== 'immediate'))
+    ) {
+      addTask()
+      ElMessage.info('原任务已保留，已为本次选择新建任务。')
+    }
+    if (valid) {
+      selectPlatform(person.type)
+      if (!current.value.accounts.includes(person.id)) current.value.accounts.push(person.id)
+    }
+    if (video && !current.value.videos.includes(video.id)) current.value.videos.push(video.id)
+  }
+  router.replace({ path: route.path, query, hash: route.hash })
 }
+function beforeUnload(event) {
+  if (busy.value) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+onMounted(() => {
+  nextTick(preselect)
+  window.addEventListener('beforeunload', beforeUnload)
+})
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
+onBeforeRouteLeave(() => !busy.value)
+watch([() => route.fullPath, () => studio.loading, dialog, showUpload], preselect)
 
-// 选择素材库
-const selectMaterialLibrary = async () => {
-  uploadOptionsVisible.value = false
-  
-  // 如果素材库为空，先获取素材数据
-  if (materials.value.length === 0) {
-    try {
-      const response = await materialApi.getAllMaterials()
-      if (response.code === 200) {
-        appStore.setMaterials(response.data)
-      } else {
-        ElMessage.error('获取素材列表失败')
+const hourLabel = (h) => `${String(h).padStart(2, '0')}:00`
+const timeLabel = (t) =>
+  t.mode === 'draft'
+    ? '仅保存草稿'
+    : t.mode === 'immediate'
+      ? '立即发布'
+      : `${t.startDays ? '后天' : '明天'}起 · ${t.hours.map(hourLabel).join('、') || '待选时段'}`
+function slot(t, index) {
+  const date = new Date()
+  date.setDate(date.getDate() + 1 + t.startDays + Math.floor(index / t.hours.length))
+  date.setHours(t.hours[index % t.hours.length], 0, 0, 0)
+  return date
+}
+function slotLabel(t, index) {
+  if (!t.hours.length) return '待选时段'
+  const date = slot(t, index)
+  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${hourLabel(date.getHours())}`
+}
+function validate(t) {
+  if (studio.loading || studio.checking) return '正在同步账号和素材'
+  if (studio.accountError || studio.fileError) return '请先刷新账号和素材'
+  if (!platformName(t.type)) return '请选择发布平台'
+  if (!t.accounts.length) return '请选择发布账号'
+  if (
+    t.accounts.some((id) => !available(accountMap.value.get(id)) || accountMap.value.get(id).type !== t.type)
+  )
+    return '账号已失效或不匹配，请重新选择'
+  if (!t.videos.length) return '请选择视频素材'
+  if (t.videos.some((id) => !videoMap.value.has(id))) return '有视频不可用，请重新选择'
+  if (!t.title.trim()) return '请填写标题'
+  if ([...t.title.trim()].length > titleLimit(t)) return `标题不能超过 ${titleLimit(t)} 个字`
+  if (t.type === 4 && tags(t).length > 3) return '快手最多添加 3 个话题'
+  if (t.type === 1 && tags(t).length > 10) return '小红书最多添加 10 个话题'
+  if (t.type === 3) {
+    if (t.cover && !imageMap.value.has(t.cover)) return '封面不可用，请重新选择'
+    if (!!t.productTitle.trim() !== !!t.productLink.trim()) return '商品短标题与链接需一同填写'
+    if (t.productLink.trim() && !/^https?:\/\/[^\s/]+/i.test(t.productLink.trim()))
+      return '请输入有效的商品链接'
+  }
+  if (t.mode === 'scheduled') {
+    if (!t.hours.length) return '请选择每日时段'
+    if (slot(t, 0).getTime() <= Date.now() + 7200000) return '首条发布时间需晚于当前时间 2 小时'
+  }
+  if (t.mode === 'draft' && t.type !== 2) return '仅视频号支持保存草稿'
+  return ''
+}
+const problem = computed(() => validate(current.value))
+
+// 核对弹窗与提交使用同一份快照，避免确认后账号、素材或日期悄然改变。
+function snapshot(t) {
+  const timed = t.mode === 'scheduled'
+  const cover = t.type === 3 && imageMap.value.get(t.cover)
+  const data = {
+    type: t.type,
+    title: t.title.trim(),
+    tags: tags(t),
+    accountList: t.accounts.map((id) => accountMap.value.get(id).filePath),
+    fileList: t.videos.map((id) => videoMap.value.get(id).file_path),
+    enableTimer: timed,
+    ...(timed ? { videosPerDay: t.hours.length, dailyTimes: [...t.hours], startDays: t.startDays } : {}),
+    isDraft: t.type === 2 && t.mode === 'draft'
+  }
+  if (t.type === 3)
+    Object.assign(data, {
+      productLink: t.productLink.trim(),
+      productTitle: t.productTitle.trim(),
+      thumbnail: cover?.file_path || ''
+    })
+  return {
+    id: t.id,
+    platform: platformName(t.type),
+    accounts: accountNames(t),
+    timing: timeLabel(t),
+    amount: count(t),
+    cover: cover && fileLabel(cover),
+    data,
+    files: t.videos.map((id, i) => fileLabel(videoMap.value.get(id)) + (timed ? ` · ${slotLabel(t, i)}` : ''))
+  }
+}
+function review(list) {
+  if (busy.value || dialog.value || !list.length) return
+  for (const t of list) {
+    const error = validate(t)
+    if (error || t.state) {
+      activeId.value = t.id
+      return ElMessage.warning(`任务 ${t.id}：${error || '请先核实提交记录'}`)
+    }
+  }
+  queue.value = list.map(snapshot)
+  dialog.value = true
+}
+async function submit() {
+  if (busy.value || !dialog.value || !queue.value.length) return
+  busy.value = true
+  stop.value = false
+  progress.value = 0
+  try {
+    for (const item of queue.value) {
+      if (stop.value) return ElMessage.info('已停止，后续任务未提交。')
+      const t = tasks.value.find((task) => task.id === item.id)
+      if (!t || t.state || validate(t) || JSON.stringify(snapshot(t)) !== JSON.stringify(item)) {
+        ElMessage.warning(`已停止，任务 ${item.id} 未提交。数据或时间有变，请重新核对。`)
         return
       }
-    } catch (error) {
-      console.error('获取素材列表出错:', error)
-      ElMessage.error('获取素材列表失败')
-      return
-    }
-  }
-  
-  selectedMaterials.value = []
-  materialLibraryVisible.value = true
-}
-
-// 确认素材选择
-const confirmMaterialSelection = () => {
-  if (selectedMaterials.value.length === 0) {
-    ElMessage.warning('请选择至少一个素材')
-    return
-  }
-  
-  if (currentUploadTab.value) {
-    // 将选中的素材添加到当前tab的文件列表
-    selectedMaterials.value.forEach(materialId => {
-      const material = materials.value.find(m => m.id === materialId)
-      if (material) {
-        const fileInfo = {
-          name: material.filename,
-          url: materialApi.getMaterialPreviewUrl(material.file_path.split('/').pop()),
-          path: material.file_path,
-          size: material.filesize * 1024 * 1024, // 转换为字节
-          type: 'video/mp4'
-        }
-        
-        // 检查是否已存在相同文件
-        const exists = currentUploadTab.value.fileList.some(file => file.path === fileInfo.path)
-        if (!exists) {
-          currentUploadTab.value.fileList.push(fileInfo)
-        }
-      }
-    })
-    
-    // 更新显示列表
-    currentUploadTab.value.displayFileList = [...currentUploadTab.value.fileList.map(item => ({
-      name: item.name,
-      url: item.url
-    }))]
-  }
-  
-  const addedCount = selectedMaterials.value.length
-  materialLibraryVisible.value = false
-  selectedMaterials.value = []
-  currentUploadTab.value = null
-  ElMessage.success(`已添加 ${addedCount} 个素材`)
-}
-
-// 批量发布对话框状态
-const batchPublishDialogVisible = ref(false)
-const currentPublishingTab = ref(null)
-const publishProgress = ref(0)
-const publishResults = ref([])
-const isCancelled = ref(false)
-
-// 取消批量发布
-const cancelBatchPublish = () => {
-  isCancelled.value = true
-  ElMessage.info('正在取消发布...')
-}
-
-// 批量发布方法
-const batchPublish = async () => {
-  if (batchPublishing.value) return
-  
-  batchPublishing.value = true
-  currentPublishingTab.value = null
-  publishProgress.value = 0
-  publishResults.value = []
-  isCancelled.value = false
-  batchPublishDialogVisible.value = true
-  
-  try {
-    for (let i = 0; i < tabs.length; i++) {
-      if (isCancelled.value) {
-        publishResults.value.push({
-          label: tabs[i].label,
-          status: 'cancelled',
-          message: '已取消'
-        })
-        continue
-      }
-
-      const tab = tabs[i]
-      currentPublishingTab.value = tab
-      publishProgress.value = Math.floor((i / tabs.length) * 100)
-      
+      progress.value++
+      activeId.value = t.id
+      t.state = 'running'
+      t.detail = '等待本地服务响应'
       try {
-        await confirmPublish(tab)
-        publishResults.value.push({
-          label: tab.label,
-          status: 'success',
-          message: '发布成功'
-        })
+        const response = await http.post('/postVideo', item.data)
+        if (response?.code !== 200) throw new Error(response?.msg || '未收到有效的提交回执')
+        t.state = 'sent'
+        t.detail = '服务已返回提交回执，最终结果以平台为准。'
       } catch (error) {
-        publishResults.value.push({
-          label: tab.label,
-          status: 'error',
-          message: error.message
-        })
-        // 不立即返回，继续显示发布结果
+        t.state = 'unknown'
+        t.detail = `${error.message || '提交结果未知'}。部分内容可能已提交，请勿直接重试。`
+        ElMessage.warning(`任务 ${item.id} 未能确认完成，已停止。后续任务未提交。`)
+        return
       }
     }
-    
-    publishProgress.value = 100
-    
-    // 统计发布结果
-    const successCount = publishResults.value.filter(r => r.status === 'success').length
-    const failCount = publishResults.value.filter(r => r.status === 'error').length
-    const cancelCount = publishResults.value.filter(r => r.status === 'cancelled').length
-    
-    if (isCancelled.value) {
-      ElMessage.warning(`发布已取消：${successCount}个成功，${failCount}个失败，${cancelCount}个未执行`)
-    } else if (failCount > 0) {
-      ElMessage.error(`发布完成：${successCount}个成功，${failCount}个失败`)
-    } else {
-      ElMessage.success('所有Tab发布成功')
-      setTimeout(() => {
-        batchPublishDialogVisible.value = false
-      }, 1000)
-    }
-    
-  } catch (error) {
-    console.error('批量发布出错:', error)
-    ElMessage.error('批量发布出错，请重试')
+    ElMessage.success(`${queue.value.length} 个任务已收到提交回执，请到平台核实。`)
   } finally {
-    batchPublishing.value = false
-    isCancelled.value = false
+    busy.value = false
+    dialog.value = false
   }
 }
 </script>
 
-<style lang="scss" scoped>
-@use '@/styles/variables.scss' as *;
-
+<style scoped lang="scss">
 .publish-center {
+  container-type: inline-size;
+}
+.tabs,
+.tab,
+.tab button,
+.platforms button,
+.video-row,
+.cover,
+.check,
+.tags button {
   display: flex;
-  flex-direction: column;
-  height: 100%;
-  
-  // Tab管理区域
-  .tab-management {
-    background-color: #fff;
-    border-radius: 4px;
-    box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
-    margin-bottom: 20px;
-    padding: 15px 20px;
-    
-    .tab-header {
-      display: flex;
-      align-items: flex-start;
-      gap: 15px;
-      
-      .tab-list {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px;
-        flex: 1;
-        min-width: 0;
-        
-        .tab-item {
-           display: flex;
-           align-items: center;
-           gap: 6px;
-           padding: 6px 12px;
-           background-color: #f5f7fa;
-           border: 1px solid #dcdfe6;
-           border-radius: 4px;
-           cursor: pointer;
-           transition: all 0.3s;
-           font-size: 14px;
-           height: 32px;
-           
-           &:hover {
-             background-color: #ecf5ff;
-             border-color: #b3d8ff;
-           }
-           
-           &.active {
-             background-color: #409eff;
-             border-color: #409eff;
-             color: #fff;
-             
-             .close-icon {
-               color: #fff;
-               
-               &:hover {
-                 background-color: rgba(255, 255, 255, 0.2);
-               }
-             }
-           }
-           
-           .close-icon {
-             padding: 2px;
-             border-radius: 2px;
-             cursor: pointer;
-             transition: background-color 0.3s;
-             font-size: 12px;
-             
-             &:hover {
-               background-color: rgba(0, 0, 0, 0.1);
-             }
-           }
-         }
-       }
-       
-      .tab-actions {
-        display: flex;
-        gap: 10px;
-        flex-shrink: 0;
-        
-        .add-tab-btn,
-        .batch-publish-btn {
-          display: flex;
-          align-items: center;
-          gap: 4px;
-          height: 32px;
-          padding: 6px 12px;
-          font-size: 14px;
-          white-space: nowrap;
-        }
-      }
-    }
+  align-items: center;
+}
+.tabs {
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px;
+  margin: -4px -4px 12px;
+}
+.tab {
+  flex: none;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  &.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--subtle);
   }
-  
-  // 批量发布进度对话框样式
-  .publish-progress {
-    padding: 20px;
-    
-    .current-publishing {
-      margin: 15px 0;
-      text-align: center;
-      color: #606266;
-    }
-
-    .publish-results {
-      margin-top: 20px;
-      border-top: 1px solid #EBEEF5;
-      padding-top: 15px;
-      max-height: 300px;
-      overflow-y: auto;
-
-      .result-item {
-        display: flex;
-        align-items: center;
-        padding: 8px 0;
-        color: #606266;
-
-        .el-icon {
-          margin-right: 8px;
-        }
-
-        .label {
-          margin-right: 10px;
-          font-weight: 500;
-        }
-
-        .message {
-          color: #909399;
-        }
-
-        &.success {
-          color: #67C23A;
-        }
-
-        &.error {
-          color: #F56C6C;
-        }
-
-        &.cancelled {
-          color: #909399;
-        }
-      }
-    }
+  button {
+    gap: 8px;
+    padding: 8px 4px 8px 12px;
+    white-space: nowrap;
+    font-weight: 500;
   }
-
-  .dialog-footer {
+  button.close {
+    padding: 12px 8px;
+    color: var(--muted);
+  }
+  button.close:hover {
+    color: var(--danger);
+  }
+  .ellipsis {
+    max-width: 168px;
+  }
+  .platform-mark {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+  }
+}
+.between,
+.receipt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.receipt {
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.sent {
+  color: var(--accent);
+}
+.unknown {
+  color: var(--danger);
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(276px, 29%);
+  align-items: start;
+  gap: 20px;
+}
+.editor {
+  padding: 0 24px;
+  &[inert] {
+    background: var(--canvas);
+  }
+  section {
+    padding: 24px 0;
+  }
+  section + section {
+    border-top: 1px solid var(--line);
+  }
+  section > .between,
+  section > h2 {
+    margin-bottom: 12px;
+  }
+  .field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin-top: 12px;
+  }
+}
+.platforms {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+  button {
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 4px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  button:hover {
+    border-color: var(--accent);
+  }
+  button[aria-pressed='true'] {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--subtle);
+    font-weight: 500;
+  }
+  .platform-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+  }
+}
+.note,
+.check {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.video-row {
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px;
+  background: var(--soft);
+  border-radius: 8px;
+  .index {
+    font: 13px var(--mono);
+    color: var(--muted);
+    text-align: center;
+    min-width: 28px;
+  }
+  .file {
+    flex: 1;
+    min-width: 0;
+  }
+  a {
+    display: block;
+  }
+  a:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .icon-btn {
+    min-width: 32px;
+    height: 32px;
+  }
+  .icon-btn:hover:not(:disabled) {
+    background: white;
+  }
+}
+.tags {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  button:not(.action-link) {
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--soft);
+    gap: 4px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  button:hover {
+    color: var(--accent);
+  }
+}
+.options {
+  margin-top: 16px;
+  summary {
+    cursor: pointer;
+    color: var(--accent);
+  }
+  .between {
+    margin: 16px 0 8px;
+  }
+}
+.cover {
+  gap: 12px;
+  img {
+    width: 84px;
+    height: 48px;
+    object-fit: contain;
+    background: var(--soft);
+    border-radius: 6px;
+  }
+}
+.timing {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  gap: 12px;
+}
+.summary {
+  position: sticky;
+  top: 84px;
+  padding: 20px;
+  overflow-wrap: anywhere;
+  .count {
+    padding: 16px;
+    margin: 16px 0;
+    border-radius: 10px;
+    background: var(--soft);
+  }
+  strong {
+    font: 500 32px/1.2 var(--mono);
+    color: var(--accent);
+  }
+  .count p {
+    color: var(--muted);
+    font-size: 13px;
+    margin-top: 4px;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px 16px;
+    font-size: 13px;
+  }
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
     text-align: right;
   }
-  
-  // 内容区域
-  .publish-content {
-    flex: 1;
-    background-color: #fff;
-    border-radius: 4px;
-    box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
-    padding: 20px;
-    
-    .tab-content-wrapper {
-      display: flex;
-      justify-content: center;
-      
-      .tab-content {
-        width: 100%;
-        max-width: 800px;
-        
-        h3 {
-          font-size: 16px;
-          font-weight: 500;
-          color: $text-primary;
-          margin: 0 0 10px 0;
-        }
-        
-        .upload-section,
-        .account-section,
-        .platform-section,
-        .title-section,
-        .product-section,
-        .topic-section,
-        .schedule-section {
-          margin-bottom: 30px;
-        }
-
-        .product-section {
-          .product-name-input,
-          .product-link-input {
-            margin-bottom: 5px;
-          }
-        }
-        
-        .video-upload {
-          width: 100%;
-          
-          :deep(.el-upload-dragger) {
-            width: 100%;
-            height: 180px;
-          }
-        }
-        
-        .account-input {
-          max-width: 400px;
-        }
-        
-        .platform-buttons {
-          display: flex;
-          gap: 10px;
-          flex-wrap: wrap;
-          
-          .platform-btn {
-            min-width: 80px;
-          }
-        }
-        
-        .title-input {
-          max-width: 600px;
-        }
-        
-        .topic-display {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          
-          .selected-topics {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            min-height: 32px;
-            
-            .topic-tag {
-              font-size: 14px;
-            }
-          }
-          
-          .select-topic-btn {
-            align-self: flex-start;
-          }
-        }
-        
-        .schedule-controls {
-          display: flex;
-          flex-direction: column;
-          gap: 15px;
-
-          .schedule-settings {
-            margin-top: 15px;
-            padding: 15px;
-            background-color: #f5f7fa;
-            border-radius: 4px;
-
-            .schedule-item {
-              display: flex;
-              align-items: center;
-              margin-bottom: 15px;
-
-              &:last-child {
-                margin-bottom: 0;
-              }
-
-              .label {
-                min-width: 120px;
-                margin-right: 10px;
-              }
-
-              .el-time-select {
-                margin-right: 10px;
-              }
-
-              .el-button {
-                margin-left: 10px;
-              }
-            }
-          }
-        }
-        
-        .action-buttons {
-          display: flex;
-          justify-content: flex-end;
-          gap: 10px;
-          margin-top: 30px;
-          padding-top: 20px;
-          border-top: 1px solid #ebeef5;
-        }
-
-        .draft-section {
-          margin: 20px 0;
-
-          .draft-checkbox {
-            display: block;
-            margin: 10px 0;
-          }
-        }
-
-        .original-section {
-          margin: 10px 0 20px;
-
-          .original-checkbox {
-            display: block;
-            margin: 10px 0;
-          }
-        }
-      }
+  .check {
+    border-top: 1px solid var(--line);
+    margin-top: 16px;
+    padding-top: 16px;
+    gap: 8px;
+  }
+  .check .el-icon {
+    color: var(--accent);
+    font-size: 16px;
+  }
+  .btn {
+    width: 100%;
+    margin-top: 12px;
+  }
+}
+.reviews {
+  overflow-y: auto;
+  max-height: 52vh;
+  overflow-wrap: anywhere;
+  margin-top: 12px;
+  article {
+    padding: 16px 4px;
+    border-top: 1px solid var(--line);
+  }
+  .between {
+    color: var(--accent);
+    margin-bottom: 8px;
+  }
+  ol {
+    padding-left: 24px;
+    margin: 8px 0 0;
+  }
+}
+.actions {
+  justify-content: flex-end;
+}
+@container (max-width: 820px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .summary {
+    position: static;
+  }
+}
+@container (max-width: 500px) {
+  .editor {
+    padding: 0 16px;
+    section {
+      padding: 20px 0;
     }
   }
-
-  // 已上传文件列表样式
-  .uploaded-files {
-    margin-top: 20px;
-    
-    h4 {
-      font-size: 16px;
-      font-weight: 500;
-      margin-bottom: 12px;
-      color: #303133;
-    }
-    
-    .file-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      
-      .file-item {
-        display: flex;
-        align-items: center;
-        padding: 10px 15px;
-        background-color: #f5f7fa;
-        border-radius: 4px;
-        
-        .el-link {
-          margin-right: 10px;
-          max-width: 300px;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-        
-        .file-size {
-          color: #909399;
-          font-size: 13px;
-          margin-right: auto;
-        }
-      }
-    }
+  .platforms {
+    grid-template-columns: repeat(2, 1fr);
   }
-  
-  // 添加话题弹窗样式
-  .topic-dialog {
-    .topic-dialog-content {
-      .custom-topic-input {
-        display: flex;
-        gap: 12px;
-        margin-bottom: 24px;
-        
-        .custom-input {
-          flex: 1;
-        }
-      }
-      
-      .recommended-topics {
-        h4 {
-          margin: 0 0 16px 0;
-          font-size: 16px;
-          font-weight: 500;
-          color: #303133;
-        }
-        
-        .topic-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-          gap: 12px;
-          
-          .topic-btn {
-            height: 36px;
-            font-size: 14px;
-            border-radius: 6px;
-            min-width: 100px;
-            padding: 0 12px;
-            white-space: nowrap;
-            text-align: center;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            
-            &.el-button--primary {
-              background-color: #409eff;
-              border-color: #409eff;
-              color: white;
-            }
-          }
-        }
-      }
-    }
-    
-    .dialog-footer {
-      display: flex;
-      justify-content: flex-end;
-      gap: 12px;
-    }
+  .timing {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .video-row {
+    gap: 0;
+    padding: 8px 4px;
+  }
+  .tab .ellipsis {
+    max-width: 124px;
   }
 }
 </style>

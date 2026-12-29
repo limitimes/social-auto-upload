@@ -1,80 +1,89 @@
-# social-auto-upload
+# social-auto-upload · 多平台自媒体发布工作台
 
-![Python](https://img.shields.io/badge/Python-3.10--3.12-3776AB?logo=python&logoColor=white)
-![License](https://img.shields.io/github/license/dreammis/social-auto-upload)
-![Release](https://img.shields.io/github/v/release/dreammis/social-auto-upload?display_name=tag)
-[![Agent Skills](https://img.shields.io/badge/Agent%20Skills-19-0D9488?logo=github)](./docs/skill-distribution.md)
-[![skills.sh](https://img.shields.io/badge/skills.sh-Agent%20Skills-4B32C3?logo=github)](https://www.skills.sh/dreammis/social-auto-upload/douyin-upload)
+![Python](https://img.shields.io/badge/Python-3.10--3.13-3776AB?logo=python&logoColor=white)
+![Web](https://img.shields.io/badge/Web-Vue_3_%2B_Flask-007461)
+![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-007461)
+[![License](https://img.shields.io/badge/License-MIT-blue)](./LICENSE)
 
-`social-auto-upload` 是一个面向内容创作者和运营者的多平台发布工具，提供统一 CLI 和供 Codex、OpenClaw、Claude Code 等 Agent 使用的 Skill。
+在本机管理多个平台的账号和素材，把同一批视频分配给不同账号，核对后再提交。也可以让 AI Agent 通过本地 API 读取素材清单、准备发布任务，或使用 `sau` 命令行处理文章和图文。
 
-支持的视频、文章、图文发布平台及对应入口见下表。
+[limitimes/social-auto-upload](https://github.com/limitimes/social-auto-upload) 基于 [dreammis/social-auto-upload](https://github.com/dreammis/social-auto-upload) 开发，重构了中文 Web 工作台，增加了 Agent 接口文档和 Python 3.13 支持，保留上游 CLI 和 Skills。
 
-CLI 命令按平台维护在 `sau_commands/`，发布流程位于 `uploader/`。日常变更记录见 [CHANGELOG.md](./CHANGELOG.md)，稳定版本通过 GitHub Release 发布。
+[启动工作台](#启动工作台) · [首次使用](#首次使用) · [接入 AI Agent](#接入-ai-agent) · [CLI 与 Skill 平台表](#功能特性) · [命令示例](#快速开始) · [许可证](./LICENSE)
 
-<img src="media/show/tkupload.gif" alt="tiktok show" width="800"/>
+| 入口 | 适用场景 | 范围 |
+| --- | --- | --- |
+| Web 工作台 | 可视化管理账号、预览素材、编排和核对视频任务 | 抖音、微信视频号、小红书、快手 |
+| 本地 HTTP API | 让本机 Agent 或脚本使用工作台里的账号和素材 | 与工作台共享数据库，提供 OpenAPI 3.1 和 `llms.txt` |
+| `sau` CLI 与 Skills | 自动化脚本、更多平台、文章和图文 | 详见[平台能力表](#功能特性)，账号文件与 Web 分开管理 |
 
-## 💎 赞助商
+## 启动工作台
 
-<table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://sublyx.org/" target="_blank">
-        <img src="static/sublyx.jpg" alt="Sublyx Sponsor" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      <a href="https://sublyx.org/" target="_blank">Sublyx</a> 是一家稳定高效的 AI API 聚合网关，支持 OpenAI、Claude、Gemini、Grok、gpt-image-2-2.6 等主流模型，一个 API Key 即可统一接入多模型服务，兼容 Claude Code、Codex、Dsh、Workbuddy、Trae 等常用工具，适合内容创作者、开发者、团队和 Agent 工作流使用。通过 <a href="https://api.sublyx.org/register?aff=TPPJ3ZSGGXSP" target="_blank">链接注册</a>并使用优惠码 <code>SAU</code>，可额外领取 10 刀额度。
-    </td>
-  </tr>
- <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://doloffer.com/">
-        <img src="static/DolOffer.png" alt="DolOffer Sponsor" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      感谢 <a href="https://doloffer.com/" target="_blank">DolOffer</a> 对本项目的支持！对于做内容矩阵、多平台分发和 AI 自动化运营的创作者来说，ChatGPT、Claude、YouTube Premium、Spotify、Apple Music、Notion、Office 等数字工具往往是长期成本。DolOffer 提供 AI、视频、音乐和效率工具相关的订阅与充值服务，帮助用户更低成本地配置常用数字产品。更多说明可查看 <a href="https://github.com/Doloffer-g/guide" target="_blank">DolOffer Guide</a>。使用优惠码 <code>AI8888</code> 可额外享受 9 折优惠，具体价格和服务规则以官网为准。  
-    </td>
-  </tr>
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://chilltion.com/?ref=1y5k5k">
-        <img src="static/chilltion.png" alt="chilltion Sponsor" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      轻现AI：一句话生产MG动画，适合知识，科普，讲解，教程，介绍等类型视频的低成本制作，视频矩阵，养号等，成本只有seedance等1%。现在<a href="https://chilltion.com/?ref=1y5k5k">注册</a>送1500积分
-    </td>
-  </tr>
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <img src="static/wechat.png" alt="Sponsor Contact" width="150">
-    </td>
-    <td width="75%" align="left" valign="middle">
-      <strong>成为赞助商</strong><br>
-      如果您有意赞助本项目，请扫描左侧微信二维码（添加时请注明来意：<strong>赞助</strong>）。
-    </td>
-  </tr>
-</table>
+以下示例适用于 Windows PowerShell。准备 Git、Python 3.13、[uv](https://docs.astral.sh/uv/)、Node.js 22（含 npm）和 Google Chrome。项目支持 Python 3.10–3.13。只使用命令行可跳转到 [CLI 安装说明](./docs/install.md)。
 
----
+### 1. 首次安装
 
+```powershell
+git clone https://github.com/limitimes/social-auto-upload.git
+cd social-auto-upload
+if (!(Test-Path .\conf.py)) { Copy-Item .\conf.example.py .\conf.py }
+uv sync --locked --extra web --python 3.13
+npm.cmd --prefix .\sau_frontend install --no-audit --no-fund
+New-Item -ItemType Directory -Force -Path cookiesFile,videoFile,uploadFile | Out-Null
+Push-Location .\db
+try { ..\.venv\Scripts\python.exe .\createTable.py } finally { Pop-Location }
+```
 
-## 目录
+在 `conf.py` 中将 `LOCAL_CHROME_PATH` 改为实际的 Chrome 路径，例如 `"C:/Program Files/Google/Chrome/Application/chrome.exe"`。如果留空，Web 登录使用 Playwright 自带的浏览器，需先执行 `.\.venv\Scripts\python.exe -m playwright install chromium`。CLI 的 Patchright 浏览器安装见[安装说明](./docs/install.md)。
 
-- [💡 功能特性](#功能特性)
-- [💾 安装指南](#安装指南)
-- [🤖 AI Agent](#ai-agent)
-- [🏁 快速开始](#快速开始)
-- [📝 更新日志](./CHANGELOG.md)
-- [📃 详细文档](#详细文档)
-- [🐾 交流与支持](#交流与支持)
-- [🤝 贡献指南](#贡献指南)
-- [📜 许可证](#许可证)
-- [⭐ Star History](#star-history)
+数据库脚本使用相对路径，必须在 `db/` 下运行。已有安装无需重新建库或覆盖 `conf.py`。更新依赖时保留 `--extra web`，否则 `uv sync` 可能移除 Web 依赖。
+
+### 2. 运行服务
+
+在仓库根目录打开两个 PowerShell 终端。先启动后端：
+
+```powershell
+$env:PYTHONUTF8 = '1'
+.\.venv\Scripts\python.exe -m flask --app sau_backend:app run --host 127.0.0.1 --port 5409 --no-reload --no-debugger
+```
+
+在第二个终端启动前端：
+
+```powershell
+$env:VITE_USE_MOCK = 'false'
+npm.cmd --prefix .\sau_frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+打开 [工作台](http://127.0.0.1:5173/)。前端把 `/api` 请求转发到 `127.0.0.1:5409`。若显示未连接，先检查[后端文档](http://127.0.0.1:5409/openapi.json)能否打开。修改 Python 代码后需重启后端；停止服务时在两个终端分别按 `Ctrl+C`。
+
+## 首次使用
+
+1. **添加账号**：进入[账号管理](http://127.0.0.1:5173/#/account-management)，选择平台，输入本地备注名，获取二维码。抖音、小红书会打开独立的 Chrome 窗口，请在该窗口完成本人验证。小红书二维码未同步时，可直接在弹出的官方窗口登录；另开浏览器登录不会同步到工作台。若平台明确拒绝登录，按官方提示处理，不要反复重试。
+2. **准备素材**：在[素材库](http://127.0.0.1:5173/#/material-management)拖入文件，预览视频后选择「发视频」。后端单次请求上限为 160 MiB，包含表单开销。
+3. **核对任务**：在[发布中心](http://127.0.0.1:5173/#/publish-center)确认平台、账号、视频顺序、标题、话题和时间。支持批量串行提交；仅视频号支持草稿。首次测试可在核对页取消，避免实际发布。
+4. **确认结果**：「已提交」不代表平台已审核或公开展示。若连接中断或结果待核实，先到平台后台查证，再决定是否重试。
+
+> **仅限可信本机使用。** 工作台没有面向公网的身份认证。请勿把两个端口暴露到公网或共享网络。`conf.py`、`db/database.db`、`cookiesFile/`（Web 会话）、`cookies/`（CLI 会话）、`videoFile/` 和 `uploadFile/` 是本地数据，不要提交、转发或粘贴到聊天中。
+
+## 接入 AI Agent
+
+启动本地服务后，打开 [API 文档](http://127.0.0.1:5173/#/api-docs)，可按接口搜索参数、查看示例或复制给 Agent。脚本直接访问后端，无需添加 `/api` 前缀：
+
+| 地址 | 用途 |
+| --- | --- |
+| [GET /llms.txt](http://127.0.0.1:5409/llms.txt) | 先读调用规则、平台编号、敏感操作和结果判定 |
+| [GET /openapi.json](http://127.0.0.1:5409/openapi.json) | 获取接口定义、参数、返回结构和操作副作用 |
+| `GET /getAccounts`、`GET /getFiles` | 只读列出本地账号与素材，不触发平台登录 |
+
+可交给本机 Agent 的只读示例：
+
+> 先阅读 `http://127.0.0.1:5409/llms.txt` 和 `/openapi.json`。只统计各平台的账号数和可用视频数，不输出凭据或会话文件名，不校验账号、不上传、不发布。
+
+不要仅凭 HTTP 方法判断操作是否只读：`GET /login` 会启动登录，`GET /getValidAccounts` 会联网并更新状态。登录、凭据导入导出、删除、上传和发布前需本人确认；不要自动重试写操作。
 
 ## 💡功能特性
+
+下表列出 **CLI 和 Skill** 的平台能力，不代表 Web 工作台已接入全部平台。
 
 | 平台 | 登录/账号准备 | 视频 | 文章 | 图文 | 定时发布 | CLI | Skill | 说明 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -137,16 +146,17 @@ CLI 命令按平台维护在 `sau_commands/`，发布流程位于 `uploader/`。
 - [Agent Bootstrap Prompt](./docs/agent-bootstrap.md)
 - 跨平台总入口：[social-auto-upload](./skills/social-auto-upload/SKILL.md)
 - 各平台 Skill：[抖音](./skills/douyin-upload/SKILL.md)、[Bilibili](./skills/bilibili-upload/SKILL.md)、[小红书](./skills/xiaohongshu-upload/SKILL.md)、[快手](./skills/kuaishou-upload/SKILL.md)、[视频号](./skills/tencent-upload/SKILL.md)、[百家号](./skills/baijiahao-upload/SKILL.md)、[大鱼号](./skills/dayu-upload/SKILL.md)、[支付宝生活号](./skills/alipay-upload/SKILL.md)、[微博](./skills/weibo-upload/SKILL.md)、[虎扑](./skills/hupu-upload/SKILL.md)、[TikTok](./skills/tiktok-upload/SKILL.md)、[雪球](./skills/xueqiu-upload/SKILL.md)、[YouTube](./skills/youtube-upload/SKILL.md)、[知乎](./skills/zhihu-upload/SKILL.md)、[微信公众号](./skills/wechat-upload/SKILL.md)、[Facebook](./skills/facebook-upload/SKILL.md)、[Facebook Page](./skills/meta-upload/SKILL.md)、[Instagram](./skills/instagram-upload/SKILL.md)
-- [历史 Web 版本说明](./docs/legacy-web.md)
+- [本分支 Web 工作台](#启动工作台) · [本地 API](#接入-ai-agent)
 
 #### Skill 分发与市场
 
-仓库提供跨平台总入口和各平台独立 Skill。`skills.sh` 已收录[抖音 Skill](https://www.skills.sh/dreammis/social-auto-upload/douyin-upload)；各市场收录、上架方式和新增平台检查清单见[Skill 分发渠道与发布状态](./docs/skill-distribution.md)。
+仓库提供一个跨平台总入口和 18 个平台 Skill。分发渠道和新增平台检查清单见 [Skill 分发说明](./docs/skill-distribution.md)。
 
-Skill 目录可从 GitHub 安装到兼容 Agent。安装单个 Skill：
+从本分支安装总入口，或按需安装单个平台：
 
 ```bash
-npx skills add dreammis/social-auto-upload --skill douyin-upload
+npx skills add limitimes/social-auto-upload --skill social-auto-upload
+npx skills add limitimes/social-auto-upload --skill douyin-upload
 ```
 
 将 `douyin-upload` 换成总入口或其他平台目录名。各目录对应关系、市场上架方式和状态见 [Skill 分发说明](./docs/skill-distribution.md)；`sau skill install` 不是本项目提供的命令。
@@ -288,42 +298,6 @@ sau dayu upload-article --account <account_name> --title "如何阅读作品数�
 
 安装、更新和平台参数见仓库内对应文档：[安装说明](./docs/install.md)、[更新说明](./docs/update.md)、[CLI 使用说明](./docs/CLI.md)。产品介绍与社区信息见 [social-auto-upload 文档站](https://sap-doc.nasdaddy.com/)。
 
-## 🐾交流与支持
-
-[☕ Donate as u like](https://www.buymeacoffee.com/hysn2001m) - 如果您觉得这个项目对您有帮助，可以考虑赞助。
-
-如果您也是独立开发者、技术爱好者，对 #技术变现 #AI创业 #跨境电商 #自动化工具 #视频创作 等话题感兴趣，欢迎加入社群交流。
-
-### Creator
-
-<table>
-    <td align="center">
-        <a href="https://sap-doc.nasdaddy.com/">
-            <img src="media/mp.jpg" width="200px" alt="NasDaddy公众号"/>
-            <br />
-            <sub><b>微信公众号</b></sub>
-        </a>
-        <br />
-        <a href="https://github.com/dreammis/social-auto-upload/commits?author=dreammis" title="Code">💻</a>
-        <br />
-        关注公众号，后台回复 `上传` 获取加群方式
-    </td>
-    <td align="center">
-        <a href="https://sap-doc.nasdaddy.com/">
-            <img src="media/QR.png" width="200px" alt="赞赏码/入群引导"/>
-            <br />
-            <sub><b>交流群 (通过公众号获取)</b></sub>
-        </a>
-        <br />
-        <a href="https://sap-doc.nasdaddy.com/" title="Documentation">📖</a>
-        <br />
-        如果您觉得项目有用，可以考虑打赏支持一下
-    </td>
-</table>
-
-
-
-
 ## 🤝贡献指南
 
 欢迎各种形式的贡献，包括但不限于：
@@ -344,7 +318,7 @@ sau dayu upload-article --account <account_name> --title "如何阅读作品数�
 
 新增或修改平台时，请在同一个 PR 更新 CLI 能力表、对应平台 Skill 和分发目录；缺少 CLI 的平台也要说明实际调用入口。GitHub PR 模板包含逐项检查清单，避免实现完成后漏掉 Skill 发布材料。
 
-## 主要贡献者
+## 上游项目贡献者
 
 <a href="https://github.com/dreammis/social-auto-upload/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=dreammis/social-auto-upload" />
@@ -371,4 +345,4 @@ sau dayu upload-article --account <account_name> --title "如何阅读作品数�
 
 
 
-[![Star History Chart](https://star-history.dera.page/svg?repos=dreammis/social-auto-upload&type=Date)](https://star-history.dera.page/#dreammis/social-auto-upload&Date)
+[![Star History Chart](https://star-history.dera.page/svg?repos=limitimes/social-auto-upload&type=Date)](https://star-history.dera.page/#limitimes/social-auto-upload&Date)

@@ -1,100 +1,27 @@
 import axios from 'axios'
-import { ElMessage } from 'element-plus'
 
-// 创建axios实例
-const request = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5409',
-  headers: {
-    'Content-Type': 'application/json'
-  }
-})
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '')
+const request = axios.create({ baseURL: API_BASE })
 
-// 请求拦截器
-request.interceptors.request.use(
-  (config) => {
-    // 可以在这里添加token等认证信息
-    const token = localStorage.getItem('token')
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`
-    }
-    return config
-  },
-  (error) => {
-    console.error('请求错误:', error)
-    return Promise.reject(error)
-  }
-)
-
-// 响应拦截器
+// 只解析业务接口的响应；二进制文件、事件流与开放文档单独读取。
 request.interceptors.response.use(
-  (response) => {
-    const { data } = response
-    
-    // 根据后端接口规范处理响应
-    if (data.code === 200 || data.success) {
-      return data
-    } else {
-      ElMessage.error(data.msg || data.message || '请求失败')
-      return Promise.reject(new Error(data.msg || data.message || '请求失败'))
-    }
+  ({ data }) => {
+    if (data?.code === 200 || data?.success === true) return data
+    throw new Error(data?.msg || '接口返回格式异常')
   },
   (error) => {
-    console.error('响应错误:', error)
-    
-    // 处理HTTP错误状态码
-    if (error.response) {
-      const { status } = error.response
-      switch (status) {
-        case 401:
-          ElMessage.error('未授权，请重新登录')
-          // 可以在这里处理登录跳转
-          break
-        case 403:
-          ElMessage.error('拒绝访问')
-          break
-        case 404:
-          ElMessage.error('请求地址不存在')
-          break
-        case 500:
-          ElMessage.error('服务器内部错误')
-          break
-        default:
-          ElMessage.error('网络错误')
-      }
-    } else {
-      ElMessage.error('网络连接失败')
-    }
-    
-    return Promise.reject(error)
+    if (error.code === 'ECONNABORTED') throw new Error('请求超时，请检查本地服务状态')
+    if (!error.response) throw new Error('无法连接本地服务，请确认后端已启动')
+    const { status, data } = error.response
+    if (status === 413) throw new Error('文件超过服务器的 160 MB 请求限制')
+    const message = data?.msg || data?.message || `请求失败（HTTP ${status}）`
+    throw new Error(message)
   }
 )
 
-// 封装常用的请求方法
 export const http = {
-  get(url, params) {
-    return request.get(url, { params })
-  },
-  
-  post(url, data, config = {}) {
-    return request.post(url, data, config)
-  },
-  
-  put(url, data, config = {}) {
-    return request.put(url, data, config)
-  },
-  
-  delete(url, params) {
-    return request.delete(url, { params })
-  },
-  
-  upload(url, formData, onUploadProgress) {
-    return request.post(url, formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data'
-      },
-      onUploadProgress
-    })
-  }
+  get: (url, params, config = {}) => request.get(url, { params, ...config }),
+  post: (url, data, config = {}) => request.post(url, data, config),
+  upload: (url, formData, onUploadProgress) => request.post(url, formData, { onUploadProgress })
 }
-
 export default request

@@ -4,7 +4,7 @@
 
 ## 首次安装
 
-先按[项目安装说明](./install.md)安装 Python 3.10–3.12、依赖和 `sau` 命令，并从 `conf.example.py` 复制生成本地 `conf.py`。雪球使用已安装的 Google Chrome；安装 Chromium 不等于安装 Chrome。Chrome 不在默认位置时，在 `conf.py` 中配置 `LOCAL_CHROME_PATH` 为本机实际可执行文件路径，默认留空则使用系统 Chrome 通道。
+先按[项目安装说明](./install.md)安装 Python 3.10–3.13、依赖和 `sau` 命令，并从 `conf.example.py` 复制生成本地 `conf.py`。雪球使用已安装的 Google Chrome；安装 Chromium 不等于安装 Chrome。Chrome 不在默认位置时，在 `conf.py` 中配置 `LOCAL_CHROME_PATH` 为本机实际可执行文件路径，默认留空则使用系统 Chrome 通道。
 
 推荐使用 Markdown 原稿。需要 Node.js 22+，首次执行 `sau article setup` 安装渲染依赖。仓库提供带两张段间配图的 [Markdown 示例](../examples/xueqiu_article.md)，配图文件随仓库提供，直接从项目根目录运行：
 

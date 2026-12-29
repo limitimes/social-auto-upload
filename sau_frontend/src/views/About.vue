@@ -1,114 +1,106 @@
 <template>
-  <div class="about">
-    <el-card class="about-card">
-      <div class="about-header">
-        <h1>自媒体自动化运营系统</h1>
-        <p class="version">social-auto-upload</p>
-      </div>
-
-      <el-divider />
-
-      <div class="about-section">
-        <h3>系统简介</h3>
-        <p>
-          本系统是一款强大的自动化工具，帮助内容创作者和运营人员一键将视频内容高效发布到多个国内外主流社交媒体平台。
-          支持视频上传、定时发布等功能。
-        </p>
-      </div>
-
-      <div class="about-section">
-        <h3>支持平台</h3>
-        <div class="platform-tags">
-          <el-tag type="danger">抖音</el-tag>
-          <el-tag type="success">快手</el-tag>
-          <el-tag type="warning">视频号</el-tag>
-          <el-tag type="info">小红书</el-tag>
-        </div>
-      </div>
-
-      <div class="about-section">
-        <h3>核心功能</h3>
-        <ul class="feature-list">
-          <li>多平台账号管理与登录状态维护</li>
-          <li>视频素材上传与管理</li>
-          <li>一键多平台发布</li>
-          <li>定时发布与批量发布</li>
-          <li>Cookie 导入导出</li>
-        </ul>
-      </div>
-
-      <div class="about-section">
-        <h3>技术栈</h3>
-        <div class="tech-tags">
-          <el-tag effect="plain">Vue 3</el-tag>
-          <el-tag effect="plain">Element Plus</el-tag>
-          <el-tag effect="plain">Pinia</el-tag>
-          <el-tag effect="plain">Flask</el-tag>
-          <el-tag effect="plain">Playwright</el-tag>
-          <el-tag effect="plain">SQLite</el-tag>
-        </div>
-      </div>
-    </el-card>
+  <div class="page-head">
+    <div>
+      <h1>关于 SAU</h1>
+      <p>social-auto-upload · 本地自媒体运营工作台</p>
+    </div>
+    <a
+      class="btn"
+      href="https://github.com/dreammis/social-auto-upload"
+      target="_blank"
+      rel="noopener noreferrer"
+      >项目仓库<el-icon><TopRight /></el-icon
+    ></a>
   </div>
+  <article class="panel help">
+    <header>
+      <img src="/sau.svg" alt="" width="52" height="52" />
+      <div>
+        <h2>从账号接入到视频发布</h2>
+        <p>Web 版支持抖音、视频号、小红书和快手。其他平台请查阅仓库中的 CLI 说明。</p>
+      </div>
+    </header>
+    <router-link v-for="item in entries" :key="item.path" :to="item.path">
+      <el-icon><component :is="item.icon" /></el-icon>
+      <div>
+        <h3>{{ item.title }}</h3>
+        <p>{{ item.text }}</p>
+      </div>
+      <el-icon><ArrowRight /></el-icon>
+    </router-link>
+    <footer>
+      <h3>本机数据与访问范围</h3>
+      <p>
+        素材保存在 videoFile，登录状态保存在 cookiesFile。会话文件等同于登录凭据，请勿发给 Agent
+        或其他人。服务没有独立的用户鉴权，仅供本机使用，请勿映射到公网。
+      </p>
+      <p>Vue 3 · Element Plus · Pinia · Flask · Playwright · SQLite</p>
+    </footer>
+  </article>
 </template>
-
 <script setup>
-// 关于页面组件
-</script>
-
-<style lang="scss" scoped>
-@use '@/styles/variables.scss' as *;
-
-.about {
-  max-width: 700px;
-  margin: 0 auto;
-
-  .about-card {
-    .about-header {
-      text-align: center;
-
-      h1 {
-        color: $text-primary;
-        margin: 0 0 8px 0;
-        font-size: 24px;
-      }
-
-      .version {
-        color: $text-secondary;
-        font-size: 14px;
-        margin: 0;
-      }
-    }
-
-    .about-section {
-      margin-bottom: 24px;
-
-      h3 {
-        font-size: 16px;
-        color: $text-primary;
-        margin: 0 0 12px 0;
-      }
-
-      p {
-        color: $text-secondary;
-        line-height: 1.8;
-        margin: 0;
-      }
-
-      .platform-tags,
-      .tech-tags {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px;
-      }
-
-      .feature-list {
-        margin: 0;
-        padding-left: 20px;
-        color: $text-secondary;
-        line-height: 2;
-      }
-    }
+const entries = [
+  {
+    path: '/account-management',
+    icon: 'User',
+    title: '接入账号',
+    text: '选择平台并扫码授权。账号状态是上次记录；发布前可手动验证。'
+  },
+  {
+    path: '/material-management',
+    icon: 'FolderOpened',
+    title: '管理素材',
+    text: '上传多个视频或图片，按名称检索、预览原文件，再将视频带入发布中心。'
+  },
+  {
+    path: '/publish-center',
+    icon: 'Promotion',
+    title: '核对发布',
+    text: '逐项确认目标账号、视频和时间。任务提交不代表审核通过；结果未知时先在平台核对，避免重复发布。'
+  },
+  {
+    path: '/api-docs',
+    icon: 'Reading',
+    title: '接入 AI Agent',
+    text: '查看 Web 接口、OpenAPI 定义与 Agent 接入说明。所有外部写操作都需要明确授权。'
   }
+]
+</script>
+<style scoped>
+.help {
+  padding: 0 clamp(16px, 3vw, 36px);
+}
+.help header,
+.help a {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--line);
+}
+.help a:hover h3,
+.help .el-icon {
+  color: var(--accent);
+}
+.help .el-icon {
+  font-size: 20px;
+  flex-shrink: 0;
+}
+.help .el-icon:last-child {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 14px;
+}
+.help footer {
+  padding: 24px 0;
+}
+.help p {
+  margin-top: 6px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.help footer p:last-child {
+  margin-top: 20px;
+  font-size: 12px;
 }
 </style>

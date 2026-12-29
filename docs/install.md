@@ -14,13 +14,20 @@
 ### 1. 克隆项目
 
 ```bash
-git clone https://github.com/dreammis/social-auto-upload.git
+git clone https://github.com/limitimes/social-auto-upload.git
 cd social-auto-upload
 ```
 
 ### 2. 创建虚拟环境
 
-推荐使用 `uv`：
+支持 Python 3.10–3.13。推荐使用 `uv`；本机已有 Python 3.13 时可直接创建虚拟环境，无需下载其他 Python 版本：
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+```
+
+如使用 `uv`，可在项目根目录执行 `uv sync --locked --python 3.13` 按锁文件安装，或按下面步骤创建环境后安装。
 
 Windows PowerShell：
 
@@ -247,5 +254,5 @@ sau bilibili upload-video
 - `requirements.txt` 目前是历史兼容文件，不是主安装入口
 - `uploader/` 是核心实现目录
 - `sau_cli.py` 是当前 CLI 主入口
-- `docs/legacy-web.md` 是历史 Web 版本说明，不保证当前可用
+- 本分支 Web 工作台使用 `uv sync --locked --extra web`，配置与启动步骤见 [README](../README.md#启动工作台)；`docs/legacy-web.md` 仅供对照上游历史版本。
 - Bilibili 首次运行时可能自动下载 `biliup`
